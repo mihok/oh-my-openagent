@@ -5,15 +5,15 @@ import { z } from "zod"
 export const PLUGIN_ID = "oh-my-openagent"
 export const BOOTSTRAP_STAGE = "bootstrap"
 
-export const statusOutputSchema = z.object({
+const statusOutputSchema = z.object({
   ok: z.boolean(),
   stage: z.string(),
   plugin: z.string(),
 })
 
-export type StatusOutput = z.infer<typeof statusOutputSchema>
+type StatusOutput = z.infer<typeof statusOutputSchema>
 
-export const statusRpc = {
+const statusRpc = {
   id: "omo",
   methods: {
     status: {
@@ -34,7 +34,7 @@ export async function statusHandler(): Promise<StatusOutput> {
 
 type Cleanup = () => Promise<void> | void
 
-export const omoV2Plugin = Plugin.define({
+export default Plugin.define({
   id: PLUGIN_ID,
   async setup(context): Promise<Cleanup> {
     const registrations = [await context.rpc.register(statusRpc, { status: statusHandler })]
@@ -50,5 +50,3 @@ export const omoV2Plugin = Plugin.define({
     }
   },
 })
-
-export default omoV2Plugin

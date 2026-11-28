@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { randomBytes } from "node:crypto"
 import type { Subprocess } from "bun"
+import { withTelemetryOptOut } from "../../packages/omo-senpi/scripts/qa/telemetry-opt-out-env.mjs"
 
 export type RealHostSandbox = {
   root: string
@@ -70,7 +71,7 @@ export async function startServer(sandbox: RealHostSandbox): Promise<RealHostSer
   const logPath = join(sandbox.root, "server.log")
   const child = Bun.spawn([OPENCODE_BIN, "serve", "--hostname", "127.0.0.1", "--port", String(port), "--print-logs"], {
     cwd: sandbox.project,
-    env: { ...sandbox.env, OPENCODE_PASSWORD: password },
+    env: withTelemetryOptOut({ ...sandbox.env, OPENCODE_PASSWORD: password }),
     stdout: Bun.file(logPath),
     stderr: Bun.file(logPath),
   })
