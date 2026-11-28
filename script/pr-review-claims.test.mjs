@@ -27,20 +27,6 @@ function fixture() {
     removed = []
   const github = {
     rest: {
-      actions: {
-        getWorkflowRun: async () => ({
-          data: {
-            path: ".github/workflows/pr-automation-signal.yml",
-            event: "pull_request_review",
-            status: "completed",
-            conclusion: "success",
-            repository: { full_name: "owner/project" },
-            head_repository: { id: 2 },
-            head_sha: "abc",
-            pull_requests: [{ number: 42 }],
-          },
-        }),
-      },
       pulls: {
         get: async () => ({ data: structuredClone(pr) }),
         listReviews() {},
@@ -63,7 +49,11 @@ function fixture() {
     },
     paginate: async (method) => (method === github.rest.pulls.listReviews ? reviews : events),
   }
-  const context = { repo: { owner: "owner", repo: "project" }, payload: { workflow_run: { id: 123 } } }
+  const context = {
+    repo: { owner: "owner", repo: "project" },
+    eventName: "pull_request_review",
+    payload: { pull_request: { number: 42, head: { sha: "abc" } } },
+  }
   const core = { info() {}, warning() {} }
   return { github, context, core, pr, events, reviews, requested, checks, removed }
 }
@@ -78,7 +68,6 @@ test("a fork claim requests the actual label owner and blocks the exact head", a
   const oldWorkspace = process.env.GITHUB_WORKSPACE
   try {
     process.env.GITHUB_WORKSPACE = fileURLToPath(new URL("..", import.meta.url))
-    f.context.eventName = "workflow_run"
     await new AsyncFunction("github", "context", "core", step.with.script)(f.github, f.context, f.core)
   } finally {
     if (oldWorkspace === undefined) delete process.env.GITHUB_WORKSPACE

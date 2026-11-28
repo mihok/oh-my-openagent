@@ -411,8 +411,7 @@ Adding the `ci:full-matrix` label (the only opt-in label for macOS/Windows on a 
 | `sisyphus-agent.yml` | @mention or manual dispatch | AI agent handles issues/PRs |
 | `refresh-model-capabilities.yml` | weekly cron / dispatch | Refresh model capabilities from models.dev API |
 | `cla.yml` | issue_comment (signing / `recheck`) | Records CLA signatures; every run keeps its own never-cancelled group |
-| `pr-automation-signal.yml` | PR events (read-only, no secrets) | Signal that wakes the privileged PR consumer; one run per PR (newer event cancels the older) |
-| `pr-automation.yml` | workflow_run on PR Automation Signal / dispatch (`pr_number`) | ONE job per PR event: CLA check (`cla`), review-claim reconcile (`Review claim gate`), package labels; each part posts its own check and the job fails if any part failed |
+| `pr-automation.yml` | PR events (same-repository heads only; fork PRs skip) / dispatch (`pr_number`) | ONE job per PR event: review-claim reconcile (`Review claim gate`), package labels; each part reports on its own and the job fails if any part failed; a newer event for the same PR cancels the older run |
 | `lint-workflows.yml` | push/PR touching `.github/workflows/**` | actionlint only (`shellcheck=""` disables shellcheck) |
 | `web-ci.yml` | push/PR to master/dev touching `packages/web/**`, `docs/**`, or the workflow file itself | format-check, lint, type-check, next build, opennextjs-cloudflare build |
 | `web-deploy.yml` | push to master/dev touching `packages/web/**`, `docs/**`, or the workflow file itself, OR manual dispatch | Cloudflare Workers deploy via `cloudflare/wrangler-action@v4` to the Sisyphus Labs account (`omo-production` environment, `CLOUDFLARE_API_TOKEN` scoped to Workers scripts + omo.dev zone routes) |
