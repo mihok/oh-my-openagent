@@ -4,6 +4,7 @@ import { checkPrChangelog, fetchBaseIfMissing, FRAGMENT_DIR, fragmentPath } from
 import { GATE_CONFIG } from "./changelog-gate.config.ts"
 import { isUserFacingPath as isShippedPath, shippingPolicy } from "./changelog-shipping-policy.mjs"
 import { checkPackageLogs } from "./package-log-gate.ts"
+import { upstreamAwareDiffBase } from "./fork-upstream-provenance.ts"
 import { isReleaseStatePr } from "./release-pr-marker.ts"
 import { CHANGELOG_PATHSPECS, judgeReleaseStateLanding, parseLandedPr } from "./release-state-landing.ts"
 
@@ -52,6 +53,15 @@ function run(): number {
   }
   const baseHead = baseBranchHead ?? git("rev-parse", "--verify", "--end-of-options", `${base}^{commit}`).trim()
   const mergeBase = git("merge-base", baseHead, head).trim()
+  // mihok/oh-my-openagent: changes merged in from the upstream mirror are upstream's, not this PR's (AGENTS.md).
+  const { base: diffBase, upstreamCommit } = upstreamAwareDiffBase({
+    mergeBase,
+    head,
+    upstreamRef: process.env["CHANGELOG_GATE_UPSTREAM_REF"],
+  })
+  if (upstreamCommit !== undefined) {
+    console.log(`changelog-gate: excluding changes merged from upstream up to ${upstreamCommit.slice(0, 10)}`)
+  }
   const [, baseSide, prSide, ...extraParents] = git("rev-list", "--parents", "-n", "1", head).trim().split(" ")
   // #14818: a PR that lands an open release-state PR's unchanged stamp is judged as that release PR. The facts about
   // the landed PR come from the workflow; every git fact is re-derived here, and any gap means "not a landing".
@@ -82,7 +92,7 @@ function run(): number {
   }
   const isReleaseWorkflow = isMarkedRelease || landing?.landing === true
   const list = (filter: string) =>
-    git("diff", "--no-renames", "--name-only", "--diff-filter=" + filter, "-z", mergeBase, head)
+    git("diff", "--no-renames", "--name-only", "--diff-filter=" + filter, "-z", diffBase, head)
       .split("\0")
       .filter(Boolean)
   // User-facing means shipped, at either end of the diff (#10841): the manifests' files/bin, build generators and binary
@@ -91,7 +101,7 @@ function run(): number {
     shippingPolicy(git("ls-tree", "-r", "--name-only", "-z", rev).split("\0").filter(Boolean), (path) =>
       git("show", `${rev}:${path}`),
     )
-  const shipped = [policyAt(head), policyAt(mergeBase)]
+  const shipped = [policyAt(head), policyAt(diffBase)]
   // The vendored rules also match the PR author against releaseActors. Here the marker is the release identity, so the
   // author of a marked release PR is its release actor, and no account list exists for anyone to grow.
   const policy = {

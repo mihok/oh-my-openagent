@@ -72,6 +72,8 @@ jobs:
           CHANGELOG_GATE_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CHANGELOG_GATE_REPO: ${{ github.repository }}
           CHANGELOG_GATE_LANDING_PR: ${{ steps.landing.outputs.pr }}
+          # mihok/oh-my-openagent: the mirror of code-yeongyu's dev; changes merged from it are not judged (AGENTS.md).
+          CHANGELOG_GATE_UPSTREAM_REF: refs/remotes/origin/upstream
         run: |
           if [ "$EVENT_NAME" = "merge_group" ]; then
             echo "changelog-gate: PASS - queued PRs have already passed their PR gate"
@@ -83,6 +85,7 @@ jobs:
           mkdir -p "$gate"
           # No --depth: the checkout has full history, and a shallow refetch breaks merge-base once the base moves.
           git fetch --no-tags origin "$CHANGELOG_GATE_BASE_REF"
+          git fetch --no-tags origin +refs/heads/upstream:refs/remotes/origin/upstream || echo "changelog-gate: NOTICE - no upstream mirror branch; judging every change"
           git archive "origin/$CHANGELOG_GATE_BASE_REF" script | tar -x -C "$gate"
           if [ -f "$gate/script/check-pr-changelog.ts" ] && [ -f "$gate/script/release-pr-marker.ts" ]; then
             bun "$gate/script/check-pr-changelog.ts"
