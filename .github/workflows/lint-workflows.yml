@@ -23,7 +23,8 @@ jobs:
 
       - name: Install actionlint
         run: |
-          bash <(curl -sSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.10/scripts/download-actionlint.bash)
+          # The v1.7.10 script installs 1.7.9 unless told otherwise; 1.7.10 allows 25 workflow_dispatch inputs.
+          bash <(curl -sSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.10/scripts/download-actionlint.bash) 1.7.10
 
       - name: Run actionlint
         run: ./actionlint -color -shellcheck=""
