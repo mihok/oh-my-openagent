@@ -5,6 +5,8 @@ import type { OhMyOpenCodeConfig } from "../../config"
 import { validatePluginConfig } from "../../config/validate"
 import { createConfigHandler } from "../../plugin-handlers/config-handler"
 import { createModelCacheState } from "../../plugin-state"
+import { initI18n } from "../../shared/i18n"
+import { runOpenCodeStartupMigration } from "../../startup-migration"
 import { AGENT_DISPLAY_NAMES, getAgentListDisplayName } from "../../shared/agent-display-names"
 import {
   readConnectedProvidersCache,
@@ -22,6 +24,25 @@ export type V1ConfigResult = {
   owned: Set<string>
   /** The config key of the default agent V1 selected. */
   defaultAgent: string | undefined
+  /** V1's config-level `permission` and `tools` maps, which apply to every agent. */
+  permission: Record<string, unknown>
+  tools: Record<string, unknown>
+  /** Providers V1 adds to OpenCode's config (OpenGateway when its key is set), in V1's provider-block shape. */
+  providers: Record<string, Record<string, unknown>>
+}
+
+let startupMigration: ReturnType<typeof runOpenCodeStartupMigration> | undefined
+
+/**
+ * V1's plugin startup migrates legacy config files once per process before the config is first read. The V2 host does
+ * the same, so a user moving from OpenCode 1 keeps their settings.
+ */
+export function runStartupMigrationOnce(directory: string): ReturnType<typeof runOpenCodeStartupMigration> {
+  startupMigration ??= runOpenCodeStartupMigration({ cwd: directory })
+  if (startupMigration.error !== undefined) {
+    console.warn(`[oh-my-openagent/v2] legacy configuration changes were not applied: ${startupMigration.error}`)
+  }
+  return startupMigration
 }
 
 export type CatalogProvider = { id: string; models: Record<string, Record<string, unknown>> }
@@ -75,6 +96,7 @@ function byConfigKey(agents: Record<string, unknown>, names: Map<string, string>
 export async function computeV1Config(input: { directory: string; model?: string }): Promise<V1ConfigResult> {
   // V1's `loadPluginConfig` is exactly this call.
   const pluginConfig = validatePluginConfig(input.directory).config
+  initI18n(pluginConfig.i18n?.locale ? { locale: pluginConfig.i18n.locale } : undefined)
   const handler = createConfigHandler({
     ctx: { directory: input.directory },
     pluginConfig,
@@ -97,5 +119,18 @@ export async function computeV1Config(input: { directory: string; model?: string
     "build",
     "plan",
   ])
-  return { pluginConfig, agents, owned, defaultAgent }
+  const providers = Object.fromEntries(
+    Object.entries(isRecord(config.provider) ? config.provider : {}).filter(
+      (entry): entry is [string, Record<string, unknown>] => isRecord(entry[1]),
+    ),
+  )
+  return {
+    pluginConfig,
+    agents,
+    owned,
+    defaultAgent,
+    permission: isRecord(config.permission) ? config.permission : {},
+    tools: isRecord(config.tools) ? config.tools : {},
+    providers,
+  }
 }

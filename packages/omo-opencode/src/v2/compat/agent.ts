@@ -21,14 +21,15 @@ export type V2AgentFields = {
 }
 
 // The OpenCode 2 migration guide: `bash` is now `shell`, `task` is now `subagent`, `write` and `patch` are now `edit`.
-// V1's other file-editing tools fold into `edit` the same way.
-const RENAMED_ACTIONS: Record<string, string> = {
-  bash: "shell",
-  task: "subagent",
-  write: "edit",
-  patch: "edit",
-  apply_patch: "edit",
-  multiedit: "edit",
+// V1's other file-editing tools fold into `edit` the same way. V1's `task` also named oh-my-openagent's own delegation
+// tool, which replaced OpenCode 1's `task`; on V2 that tool keeps the name `task`, so a `task` rule covers both.
+const RENAMED_ACTIONS: Record<string, readonly string[]> = {
+  bash: ["shell"],
+  task: ["subagent", "task"],
+  write: ["edit"],
+  patch: ["edit"],
+  apply_patch: ["edit"],
+  multiedit: ["edit"],
 }
 
 const SAMPLING_KEYS = ["temperature", "top_p", "topP", "maxTokens", "thinking", "reasoningEffort", "textVerbosity"]
@@ -38,7 +39,7 @@ const EFFECTS = new Set(["allow", "deny", "ask"])
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-const actionFor = (tool: string): string => RENAMED_ACTIONS[tool] ?? tool
+const actionsFor = (tool: string): readonly string[] => RENAMED_ACTIONS[tool] ?? [tool]
 
 export function parseModelRef(model: unknown, variant?: unknown): ModelRef | undefined {
   if (typeof model !== "string") return undefined
@@ -59,29 +60,37 @@ function rulesForPermission(permission: unknown): PermissionRule[] {
   if (!isRecord(permission)) return []
   return Object.entries(permission)
     .sort(catchAllFirst)
-    .flatMap(([tool, value]): PermissionRule[] => {
-      const action = actionFor(tool)
-      if (typeof value === "string") {
-        return EFFECTS.has(value) ? [{ action, resource: "*", effect: value as PermissionEffect }] : []
-      }
-      if (!isRecord(value)) return []
-      return Object.entries(value)
-        .filter((entry): entry is [string, PermissionEffect] => typeof entry[1] === "string" && EFFECTS.has(entry[1]))
-        .sort(([left], [right]) => (left === "*" ? -1 : right === "*" ? 1 : left.length - right.length))
-        .map(([resource, effect]) => ({ action, resource, effect }))
-    })
+    .flatMap(([tool, value]): PermissionRule[] =>
+      actionsFor(tool).flatMap((action): PermissionRule[] => {
+        if (typeof value === "string") {
+          return EFFECTS.has(value) ? [{ action, resource: "*", effect: value as PermissionEffect }] : []
+        }
+        if (!isRecord(value)) return []
+        return Object.entries(value)
+          .filter((entry): entry is [string, PermissionEffect] => typeof entry[1] === "string" && EFFECTS.has(entry[1]))
+          .sort(([left], [right]) => (left === "*" ? -1 : right === "*" ? 1 : left.length - right.length))
+          .map(([resource, effect]) => ({ action, resource, effect }))
+      }),
+    )
 }
 
 function rulesForTools(tools: unknown): PermissionRule[] {
   if (!isRecord(tools)) return []
   return Object.entries(tools)
     .filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean")
-    .map(([tool, enabled]) => ({ action: actionFor(tool), resource: "*", effect: enabled ? "allow" : "deny" }))
+    .flatMap(([tool, enabled]) =>
+      actionsFor(tool).map((action) => ({ action, resource: "*", effect: enabled ? "allow" : "deny" }) as const),
+    )
+}
+
+/** V1 `permission` and `tools` maps, at the agent or config level, as ordered V2 rules. */
+export function toV2Rules(permission: unknown, tools: unknown): PermissionRule[] {
+  return [...rulesForPermission(permission), ...rulesForTools(tools)]
 }
 
 export function toV2AgentFields(agent: Record<string, unknown>): V2AgentFields {
   const fields: V2AgentFields = {
-    permissions: [...rulesForPermission(agent.permission), ...rulesForTools(agent.tools)],
+    permissions: toV2Rules(agent.permission, agent.tools),
     sampling: {},
   }
   if (agent.disable === true || agent.disabled === true) fields.disabled = true

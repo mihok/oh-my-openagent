@@ -63,6 +63,7 @@ describe("toV2AgentFields", () => {
     expect(permissions).toEqual([
       { action: "shell", resource: "*", effect: "ask" },
       { action: "subagent", resource: "*", effect: "deny" },
+      { action: "task", resource: "*", effect: "deny" },
       { action: "edit", resource: "*", effect: "deny" },
       { action: "edit", resource: "*", effect: "deny" },
       { action: "edit", resource: "*", effect: "deny" },

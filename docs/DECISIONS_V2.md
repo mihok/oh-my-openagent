@@ -92,7 +92,7 @@ Decision: `.omo/omo.jsonc` remains the source of truth. Load and validate it in 
 
 Rationale: V2 has no single `config` mutation hook. Per-domain transforms are the supported surface. In-memory normalization preserves rollback and avoids destructive config edits.
 
-Status: accepted.
+Status: accepted. Implemented in slices 1 and 2 (`v2/projection.ts`): each refresh loads the config with V1's loader (`validatePluginConfig`), runs V1's config computation, and projects agents (`agent.transform`), V1's config-level permissions (D-027), and providers (`provider.transform`). It refreshes on `model.updated`, `provider.updated`, and `config.updated`, and reloads only a domain whose projection changed, so the events a reload emits settle. V1's one-time startup migration of legacy config files runs before the first load, as in V1; it is the one place the host writes the user's config files, and only because V1 does. Commands, MCP servers, and skills join the projection in their slice.
 
 ### D-006: agents use transform upsert
 
@@ -254,6 +254,22 @@ Rationale: V2 loads OpenCode's own agent folders natively. Re-registering them f
 
 Status: accepted.
 
+### D-026: config-key rows
+
+Decision: a config key's parity row passes when the host loads the key exactly as V1 does (it uses V1's loader) and applies the key's OpenCode-level effect, if it has one (agents, permissions, providers). What a key changes inside a hook or tool (`disabled_hooks`, `disabled_tools`, most of `experimental`, `model_capabilities`) is verified by that hook's or tool's own row when its slice ports it, and those slices must read the key from the loaded config the same way V1 does. A key read by one subsystem only is owned by that subsystem's slice. A key read only by V1's `run` CLI (`default_run_agent`) is out of scope.
+
+Rationale: most config keys are read by many subsystems. One row cannot wait for all of them, and keeping the consumer's behavior on the consumer's row puts the evidence where the code is.
+
+Status: accepted.
+
+### D-027: V1's config-level permissions
+
+Decision: V1's `config` hook writes config-level `permission` and `tools` (subagent launching denied by default, V1-only tools such as `grep_app_*`, `task_*`, and `teammate` disabled). Plugins cannot add V2 global rules, so the host inserts them into every agent right after the base policy, where V2 places global rules, and before the agent's own rules. V1's `task` maps to both `subagent` (V2's own tool) and `task` (oh-my-openagent's delegation tool keeps that name on V2).
+
+Rationale: matches V1's evaluation order: defaults, then config-level rules, then each agent's rules.
+
+Status: accepted.
+
 ### D-023: OpenCode releases come first
 
 Decision: when OpenCode publishes a new release, updating to it is the next piece of V2 work and preempts slice work. The update is one PR that:
@@ -314,7 +330,7 @@ Rows per slice (241 total; the two agent/model guard hooks moved from agents to 
 | Slice | Rows | What it covers |
 |---|---|---|
 | agents | 12 | 11 built-in agents, the Claude Code agent loader (all passing in slice 1) |
-| config | 19 | the `config` hook point, 17 config keys, the OpenGateway provider |
+| config | 19 | the `config` hook point, 17 config keys, the OpenGateway provider (17 passing in slice 2; `default_run_agent` out of scope; `telemetry` pending a decision) |
 | delegation | 19 | tool registration, 8 delegation and session tools, 6 hooks, background agents, 3 config keys |
 | context | 22 | 5 chat/context hook points, 13 injector, detector, and agent/model guard hooks, 3 context features, 1 config key |
 | tools | 31 | 3 tool hook points, 7 tools, 18 tool guard and recovery hooks, tool metadata, 2 config keys |
@@ -334,6 +350,10 @@ Behavior observed on the real 2.4.2 host that the docs do not state, recorded so
 - API responses wrap their payload in `data`.
 - With a placeholder `OPENAI_API_KEY`, OpenCode lists OpenAI's models without calling OpenAI, which lets a real-host check exercise model resolution for GPT-only agents.
 - The V2 bundle runs V1 code that reads the shared skills from `dist/skills` at import time, so `dist/v2` needs the full build (`bun run build`), not the `v2-index` node alone.
+- Changing OpenCode's own `opencode.jsonc` emits `config.updated` to plugins. Changing `.omo/omo.jsonc` emits nothing, as in V1, where OpenCode 1 re-ran the `config` hook only when its own config reloaded.
+- `ctx.provider.reload()` emits `provider.updated` and `model.updated`, so a plugin that refreshes on those events must skip reloads that change nothing.
+- Provider `settings` (including an API key) are returned by the model and provider APIs to authenticated local clients; OpenCode does the same for providers configured with a key.
+- V1's own startup migration drops some legacy keys (for example `disabled_agents`) and keeps an existing `.omo/omo.jsonc` unchanged when both exist; the host runs it unchanged.
 
 ## Known gaps and mitigations
 
@@ -366,4 +386,5 @@ The real-host harness uses the installed OpenCode binary, a temporary config roo
 
 - The exact auto-continue mechanism after compaction.
 - The minimum TUI surface for the first TUI slice.
+- Plugin telemetry: V1 reports usage to upstream's PostHog at startup, gated by the `telemetry` key. Whether the downstream port should send it is a maintainer decision; the `telemetry` row stays pending until then.
 - Whether the V2 host ships as a package `./v2` export, a separate `dist/v2` directory, or both. The current plan is both: the export for package consumers and the directory for local plugin configs.

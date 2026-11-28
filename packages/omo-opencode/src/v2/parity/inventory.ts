@@ -1,7 +1,8 @@
 // Every V1 surface the OpenCode 2 host must reach parity with, and the slice that owns it.
 // inventory.test.ts derives each category from the running V1 code and fails when a V1 surface
 // has no row here, or a row names a surface V1 no longer has. Flip a row to "passing" only in the
-// PR whose real-host evidence proves it (D-017).
+// PR whose real-host evidence proves it (D-017). A config key's row passes when the host loads it exactly as V1 does and
+// applies its OpenCode-level effect; what a key changes inside a hook or tool is that hook's or tool's row (D-026).
 
 export const SLICES = [
   "agents",
@@ -15,19 +16,23 @@ export const SLICES = [
 ] as const
 
 type Slice = (typeof SLICES)[number]
-type ParityStatus = "pending" | "passing"
-type ParityRow = { slice: Slice; status: ParityStatus }
+type ParityStatus = "pending" | "passing" | "out-of-scope"
+type ParityRow = { slice: Slice; status: ParityStatus; reason?: string }
 
 const rows = <Name extends string>(
   slice: Slice,
   names: readonly Name[],
   status: ParityStatus = "pending",
+  reason?: string,
 ): Record<Name, ParityRow> =>
-  Object.fromEntries(names.map((name) => [name, { slice, status }])) as Record<Name, ParityRow>
+  Object.fromEntries(names.map((name) => [name, reason ? { slice, status, reason } : { slice, status }])) as Record<
+    Name,
+    ParityRow
+  >
 
 // V1 plugin hook points (the keys V1 returns to OpenCode 1).
 const HOOK_POINTS = {
-  ...rows("config", ["config"]),
+  ...rows("config", ["config"], "passing"),
   ...rows("delegation", ["tool"]),
   ...rows("context", [
     "chat.message",
@@ -234,7 +239,7 @@ const BUILTIN_SKILLS = rows("commands-mcp-skills", [
 // Feature modules (packages/omo-opencode/src/features/*).
 const FEATURES = {
   ...rows("agents", ["claude-code-agent-loader"], "passing"),
-  ...rows("config", ["opengateway-provider"]),
+  ...rows("config", ["opengateway-provider"], "passing"),
   ...rows("delegation", ["background-agent"]),
   ...rows("context", ["btw-side", "context-injector", "hook-message-injector"]),
   ...rows("tools", ["tool-metadata-store"]),
@@ -261,25 +266,29 @@ const FEATURES = {
 
 // Top-level keys of the oh-my-openagent config (OhMyOpenCodeConfigSchema).
 const CONFIG_KEYS = {
-  ...rows("config", [
-    "$schema",
-    "_migrations",
-    "agent_definitions",
-    "agent_order",
-    "agents",
-    "default_mode",
-    "default_run_agent",
-    "disabled_agents",
-    "disabled_hooks",
-    "disabled_providers",
-    "disabled_tools",
-    "experimental",
-    "i18n",
-    "model_capabilities",
-    "sisyphus",
-    "sisyphus_agent",
-    "telemetry",
-  ]),
+  ...rows(
+    "config",
+    [
+      "$schema",
+      "_migrations",
+      "agent_definitions",
+      "agent_order",
+      "agents",
+      "default_mode",
+      "disabled_agents",
+      "disabled_hooks",
+      "disabled_providers",
+      "disabled_tools",
+      "experimental",
+      "i18n",
+      "model_capabilities",
+      "sisyphus",
+      "sisyphus_agent",
+    ],
+    "passing",
+  ),
+  ...rows("config", ["default_run_agent"], "out-of-scope", "Read only by V1's `run` CLI; the omo CLI is out of scope."),
+  ...rows("config", ["telemetry"]),
   ...rows("delegation", ["babysitting", "background_task", "categories"]),
   ...rows("context", ["keyword_detector"]),
   ...rows("tools", ["comment_checker", "hashline_edit"]),

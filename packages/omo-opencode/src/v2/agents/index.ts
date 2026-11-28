@@ -1,57 +1,37 @@
 import { Agent } from "@opencode/plugin"
 import type { Context } from "@opencode/plugin/promise/plugin"
-import { toV2AgentFields, type V2AgentFields } from "../compat/agent"
-import { computeV1Config, publishModelCatalog, type CatalogProvider } from "../compat/v1-config"
+import type { PermissionRule, V2AgentFields } from "../compat/agent"
 
 type AgentEditor = Parameters<Parameters<Context["agent"]["transform"]>[0]>[0]
-type Cleanup = () => Promise<void>
+type Rules = AgentEditor extends { list(): readonly (infer Agent)[] }
+  ? Agent extends { permissions: infer P }
+    ? P
+    : never
+  : never
 
 export type AgentState = {
   agents: ReadonlyMap<string, V2AgentFields>
   owned: ReadonlySet<string>
   defaultAgent: string | undefined
+  /** V1's config-level rules; they apply to every agent, after the base policy and before the agent's own rules. */
+  globalRules: readonly PermissionRule[]
 }
 
-type CatalogModel = {
-  id: string
-  providerID: string
-  name?: string
-  enabled?: boolean
-  limit?: { context?: number; input?: number; output?: number }
-  capabilities?: { input?: string[]; output?: string[]; tools?: boolean; temperature?: boolean }
-  variants?: Array<{ id: string; settings?: Record<string, unknown> }>
-}
+const BASE_POLICY: readonly PermissionRule[] = Agent.Info.default(Agent.ID.make("base")).permissions
 
-// V2's available models, in the metadata shape V1's model resolution reads.
-export function catalogFromModels(models: readonly CatalogModel[]): CatalogProvider[] {
-  const providers = new Map<string, CatalogProvider>()
-  for (const model of models) {
-    if (model.enabled === false) continue
-    const provider = providers.get(model.providerID) ?? { id: model.providerID, models: {} }
-    provider.models[model.id] = {
-      id: model.id,
-      ...(model.name ? { name: model.name } : {}),
-      ...(model.limit ? { limit: model.limit } : {}),
-      modalities: { input: model.capabilities?.input ?? [], output: model.capabilities?.output ?? [] },
-      tool_call: model.capabilities?.tools ?? false,
-      temperature: model.capabilities?.temperature ?? false,
-      variants: Object.fromEntries((model.variants ?? []).map((variant) => [variant.id, variant.settings ?? {}])),
-    }
-    providers.set(model.providerID, provider)
-  }
-  return [...providers.values()]
-}
+const sameRule = (left: PermissionRule, right: PermissionRule) =>
+  left.action === right.action && left.resource === right.resource && left.effect === right.effect
 
-async function computeAgentState(ctx: Context): Promise<AgentState> {
-  const models = (await ctx.model.list()).data as unknown as CatalogModel[]
-  await publishModelCatalog(catalogFromModels(models))
-  const selected = (await ctx.model.default()).data as unknown as CatalogModel | undefined
-  const v1 = await computeV1Config({
-    directory: ctx.location.directory,
-    model: selected ? `${selected.providerID}/${selected.id}` : undefined,
-  })
-  const agents = new Map([...v1.agents].map(([id, agent]) => [id, toV2AgentFields(agent)]))
-  return { agents, owned: v1.owned, defaultAgent: v1.defaultAgent }
+// OpenCode places global rules after an agent's base policy and before its own rules. Plugins cannot add global
+// rules, so V1's are inserted at that point in every agent.
+function withGlobalRules(
+  permissions: readonly PermissionRule[],
+  globalRules: readonly PermissionRule[],
+): PermissionRule[] {
+  const baseLength = BASE_POLICY.every((rule, index) => permissions[index] && sameRule(rule, permissions[index]))
+    ? BASE_POLICY.length
+    : 0
+  return [...permissions.slice(0, baseLength), ...globalRules, ...permissions.slice(baseLength)]
 }
 
 export function applyAgentState(editor: AgentEditor, state: AgentState): void {
@@ -75,54 +55,18 @@ export function applyAgentState(editor: AgentEditor, state: AgentState): void {
       // An agent omo defines starts from the base policy every V2 agent gets, not from a shipped agent's narrower
       // policy, so `explore` behaves as V1's explore did.
       if (fields.permissions.length > 0) {
-        agent.permissions = [...Agent.Info.default(Agent.ID.make(id)).permissions, ...fields.permissions]
+        agent.permissions = [...BASE_POLICY, ...fields.permissions] as Rules
       }
     })
   }
+  if (state.globalRules.length > 0) {
+    for (const agent of editor.list()) {
+      editor.update(agent.id, (draft) => {
+        draft.permissions = withGlobalRules(draft.permissions, state.globalRules) as Rules
+      })
+    }
+  }
   if (state.defaultAgent !== undefined && editor.get(state.defaultAgent) !== undefined) {
     editor.default(state.defaultAgent)
-  }
-}
-
-export type AgentRegistration = { state: () => AgentState; dispose: Cleanup }
-
-export async function registerAgents(
-  ctx: Context,
-  compute: (ctx: Context) => Promise<AgentState> = computeAgentState,
-): Promise<AgentRegistration> {
-  let state = await compute(ctx)
-  const registration = await ctx.agent.transform((editor) => applyAgentState(editor, state))
-
-  // The model catalog fills in after setup (D-016): recompute when it changes, one refresh at a time.
-  const controller = new AbortController()
-  let pending: Promise<void> = Promise.resolve()
-  const refresh = () => {
-    pending = pending
-      .then(async () => {
-        state = await compute(ctx)
-        await ctx.agent.reload()
-      })
-      .catch((error: unknown) => console.error("[oh-my-openagent/v2] agent refresh failed", error))
-  }
-  void (async () => {
-    try {
-      for await (const _event of ctx.event.subscribe({
-        types: ["model.updated", "provider.updated"],
-        signal: controller.signal,
-      })) {
-        refresh()
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) console.error("[oh-my-openagent/v2] agent catalog subscription ended", error)
-    }
-  })()
-
-  return {
-    state: () => state,
-    dispose: async () => {
-      controller.abort()
-      await pending
-      await registration.dispose()
-    },
   }
 }

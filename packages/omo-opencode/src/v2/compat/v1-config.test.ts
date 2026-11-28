@@ -7,7 +7,7 @@ import {
   readConnectedProvidersCache,
   readProviderModelsCache,
 } from "../../shared/connected-providers-cache"
-import { computeV1Config, publishModelCatalog, type CatalogProvider } from "./v1-config"
+import { computeV1Config, publishModelCatalog, runStartupMigrationOnce, type CatalogProvider } from "./v1-config"
 
 const FREE_CATALOG: CatalogProvider[] = [{ id: "opencode", models: { "big-pickle": { id: "big-pickle" } } }]
 const GPT_CATALOG: CatalogProvider[] = [
@@ -123,5 +123,79 @@ describe("computeV1Config", () => {
 
     expect(result.agents.get("reviewer")).toMatchObject({ description: expect.stringContaining("Reviews changes") })
     expect(result.owned.has("reviewer")).toBe(false)
+  })
+
+  test("#given the default config #then V1's config-level rules deny subagents and V1-only tools everywhere", async () => {
+    await publishModelCatalog(FREE_CATALOG)
+
+    const result = await computeV1Config({ directory: project, model: "opencode/big-pickle" })
+
+    expect(result.permission).toMatchObject({ task: "deny", webfetch: "allow", external_directory: "allow" })
+    expect(result.tools).toMatchObject({ "grep_app_*": false, "task_*": false, teammate: false })
+    expect(result.agents.get("sisyphus")?.permission).toMatchObject({ task: "allow" })
+  })
+
+  test("#given OPENGATEWAY_API_KEY #then V1 adds the OpenGateway provider, and without it does not", async () => {
+    await publishModelCatalog(FREE_CATALOG)
+    const without = await computeV1Config({ directory: project, model: "opencode/big-pickle" })
+    const previous = process.env.OPENGATEWAY_API_KEY
+    process.env.OPENGATEWAY_API_KEY = "og-test-key"
+    try {
+      const withKey = await computeV1Config({ directory: project, model: "opencode/big-pickle" })
+
+      expect(without.providers.opengateway).toBeUndefined()
+      expect(withKey.providers.opengateway).toMatchObject({
+        npm: "@ai-sdk/openai-compatible",
+        env: ["OPENGATEWAY_API_KEY"],
+        options: { baseURL: "https://apis.opengateway.ai/v1" },
+      })
+      expect(Object.keys(withKey.providers.opengateway?.models as object).length).toBeGreaterThan(0)
+    } finally {
+      if (previous === undefined) delete process.env.OPENGATEWAY_API_KEY
+      else process.env.OPENGATEWAY_API_KEY = previous
+    }
+  })
+
+  test("#given OpenCode settings in the [opencode] block #then V1 applies them to the agents", async () => {
+    await publishModelCatalog(GPT_CATALOG)
+    write(
+      "work/agents/custom-reviewer.md",
+      "---\nname: custom-reviewer\ndescription: Custom review agent\n---\nReview.\n",
+    )
+    write(
+      "work/.omo/omo.jsonc",
+      JSON.stringify({
+        "[opencode]": {
+          agent_order: ["oracle", "sisyphus"],
+          disabled_providers: ["openai"],
+          agents: { oracle: { model: "openai/gpt-6-sol", fallback_models: ["opencode/big-pickle"] } },
+          disabled_agents: ["momus"],
+          sisyphus_agent: { planner_enabled: false, default_builder_enabled: true },
+          agent_definitions: [join(project, "agents", "custom-reviewer.md")],
+        },
+      }),
+    )
+
+    const result = await computeV1Config({ directory: project, model: "opencode/big-pickle" })
+    const ids = [...result.agents.keys()]
+
+    expect(ids.indexOf("oracle")).toBeLessThan(ids.indexOf("sisyphus"))
+    // V1 substitutes a configured model on a disabled provider with the first allowed fallback.
+    expect(result.agents.get("oracle")?.model).toBe("opencode/big-pickle")
+    expect(result.agents.has("momus")).toBe(false)
+    expect(result.agents.has("prometheus")).toBe(false)
+    expect(result.agents.has("OpenCode-Builder")).toBe(true)
+    expect(result.agents.get("custom-reviewer")).toMatchObject({
+      description: expect.stringContaining("Custom review agent"),
+    })
+  })
+})
+
+describe("runStartupMigrationOnce", () => {
+  test("#given repeated calls #then V1's startup migration runs once per process", () => {
+    const first = runStartupMigrationOnce(project)
+
+    expect(runStartupMigrationOnce(project)).toBe(first)
+    expect(first.error).toBeUndefined()
   })
 })

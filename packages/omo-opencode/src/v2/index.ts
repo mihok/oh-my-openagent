@@ -2,7 +2,8 @@ import * as Plugin from "@opencode/plugin/promise/plugin"
 import type { Rpc } from "@opencode/plugin"
 import { createHash } from "node:crypto"
 import { z } from "zod"
-import { registerAgents, type AgentState } from "./agents"
+import type { AgentState } from "./agents"
+import { registerProjection } from "./projection"
 
 export const PLUGIN_ID = "oh-my-openagent"
 export const BOOTSTRAP_STAGE = "bootstrap"
@@ -87,11 +88,11 @@ export default Plugin.define({
     const cleanups: Cleanup[] = []
     let agentState: (() => AgentState) | undefined
     try {
-      const agents = await registerAgents(context)
-      agentState = agents.state
-      cleanups.push(agents.dispose)
+      const projection = await registerProjection(context)
+      agentState = () => projection.state().agents
+      cleanups.push(projection.dispose)
     } catch (error) {
-      console.error("[oh-my-openagent/v2] agent registration failed", error)
+      console.error("[oh-my-openagent/v2] config projection failed", error)
     }
     const rpc = await context.rpc.register(omoRpc, {
       status: statusHandler,
