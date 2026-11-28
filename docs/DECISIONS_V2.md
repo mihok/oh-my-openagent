@@ -80,11 +80,11 @@ Status: accepted. Supersedes the 2.0.32 pin with 2.0.25 host validation. See D-0
 
 ### D-004: no V1 imports in the V2 host
 
-Decision: `packages/omo-opencode/src/v2/` must not import `@opencode-ai/*` or the V1 plugin pipeline. It may import harness-neutral workspace packages.
+Decision: runtime code in `packages/omo-opencode/src/v2/` must not import `@opencode-ai/*` or the V1 plugin pipeline. It may import harness-neutral workspace packages. Test files may import V1 modules to read the V1 surface they check parity against (`parity-matrix.test.ts`, `parity/inventory.test.ts`).
 
-Rationale: the V1 SDK types and client semantics differ from V2. Allowing them in the V2 host would reintroduce the bridge problems and make the host boundary unclear.
+Rationale: the V1 SDK types and client semantics differ from V2. Allowing them in the V2 host would reintroduce the bridge problems and make the host boundary unclear. Tests never ship, and parity can only be checked against the real V1 code.
 
-Status: accepted.
+Status: accepted. Amended in slice 0b to allow V1 imports in parity tests.
 
 ### D-005: configuration is loaded once and projected through transforms
 
@@ -279,35 +279,32 @@ Status: accepted.
 
 ## Parity matrix
 
-The matrix is implemented as behavior tests, not as a prose claim. Each row has a status and an owning slice.
+The matrix is behavior tests, not a prose claim.
 
-| Row | Behavior | Owner | Status |
-|---|---|---|---|
-| 1 | V1 entry loads unchanged | scaffold | passing |
-| 2 | V2 entry loads and exposes `id` + `setup` | scaffold | passing (real host 2.4.2) |
-| 3 | `omo.status` RPC returns the bootstrap response | scaffold | passing (real host 2.4.2) |
-| 4 | `glob` tool call | tools | pending |
-| 5 | `grep` tool call | tools | pending |
-| 6 | tool execute before/after hooks fire | tools | pending |
-| 7 | prompt hook sees and mutates a prompt | prompt | pending |
-| 8 | context hook mutates system and messages | prompt | pending |
-| 9 | tool-call/tool-result pairing survives a message insert | prompt | pending |
-| 10 | compaction hook preserves context and todos | prompt | pending |
-| 11 | agents list contains the OmO agents | agents | pending |
-| 12 | agent dispatch reaches an OmO agent | agents | pending |
-| 13 | unknown agent returns a clear error | agents | pending |
-| 14 | commands list contains the OmO commands | commands | pending |
-| 15 | built-in MCP servers connect | mcp | pending |
-| 16 | shared skills load | skills | pending |
-| 17 | config projects agents, commands, MCPs, and skills | config | pending |
-| 18 | background task spawn/collect/cancel | orchestration | pending |
-| 19 | todo write/read roundtrip | orchestration | pending |
-| 20 | goal and boulder continuation | orchestration | pending |
-| 21 | model fallback moves to the next model | orchestration | pending |
-| 22 | team mode mailbox and tools | orchestration | pending |
-| 23 | monitor lifecycle | orchestration | pending |
-| 24 | TUI sidebar slot renders | tui | pending |
-| 25 | TUI keymap layer dispatches | tui | pending |
+- **Inventory:** `packages/omo-opencode/src/v2/parity/inventory.ts` lists every V1 surface (hook points, agents, tools, hooks, commands, MCP servers, shared and built-in skills, feature modules, config keys, and TUI registrations) with its owning slice and status. It is the source of truth for this table.
+- **Drift check:** `parity/inventory.test.ts` reads each category from the running V1 code (for example, it builds the V1 tool registry and hook set with every optional feature on) and fails when V1 has a surface with no row or a row names a surface V1 no longer has. Merging `code-yeongyu/oh-my-openagent` `dev` therefore turns new V1 features into failing rows until they are assigned a slice (D-018).
+- **Rows:** `parity-matrix.test.ts` emits one `test.todo` per pending row. A slice replaces its rows' todos with behavior tests and real-host evidence when it flips them to `passing` (D-017).
+
+Live rows from the scaffold:
+
+| Behavior | Status |
+|---|---|
+| V1 entry loads unchanged | passing |
+| V2 entry loads and exposes `id` + `setup` | passing (real host 2.4.2) |
+| `omo.status` RPC returns the bootstrap response | passing (real host 2.4.2) |
+
+Pending rows per slice at slice 0b (241 total):
+
+| Slice | Rows | What it covers |
+|---|---|---|
+| agents | 14 | 11 built-in agents, 2 agent/model guard hooks, the Claude Code agent loader |
+| config | 19 | the `config` hook point, 17 config keys, the OpenGateway provider |
+| delegation | 19 | tool registration, 8 delegation and session tools, 6 hooks, background agents, 3 config keys |
+| context | 20 | 5 chat/context hook points, 11 injector and detector hooks, 3 context features, 1 config key |
+| tools | 31 | 3 tool hook points, 7 tools, 18 tool guard and recovery hooks, tool metadata, 2 config keys |
+| commands-mcp-skills | 65 | command interception, 2 hooks, 7 commands, 4 MCP servers, 20 shared and 14 built-in skills, 8 loaders, 9 config keys |
+| continuation | 33 | event and compaction hook points, 7 task and goal tools, 13 hooks, 3 state features, 7 config keys |
+| team-monitor-tui | 40 | 16 team and monitor tools, 8 hooks, 6 features, 7 config keys, 3 TUI registrations |
 
 ## Known gaps and mitigations
 

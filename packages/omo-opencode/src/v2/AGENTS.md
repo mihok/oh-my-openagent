@@ -6,7 +6,7 @@ Native OpenCode V2 host for oh-my-openagent. This directory is additive. The V1 
 
 ## Boundary
 
-- Do not import `@opencode-ai/*` or the V1 plugin pipeline from this directory.
+- Do not import `@opencode-ai/*` or the V1 plugin pipeline from runtime code in this directory. Parity tests may import V1 modules to read the V1 surface.
 - Use `@opencode/plugin` and the `Context` domains.
 - Reuse harness-neutral workspace packages from `packages/*-core` when a domain needs their logic.
 - Do not add a production stub. A subsystem is either registered with real behavior or absent.
@@ -27,7 +27,12 @@ orchestration/  background agents, todos, goal, boulder, team, monitor
 tui/            OpenCode 2 TUI entry
 compat/         event, message, and schema adapters
 rpc/            diagnostic RPCs
+parity/         V1 surface inventory and its drift test
 ```
+
+## Parity
+
+`parity/inventory.ts` lists every V1 surface with its owning slice. When a merge from `code-yeongyu/oh-my-openagent` adds a V1 surface, `parity/inventory.test.ts` fails until the surface gets a row. Flip a row to `passing` only with a behavior test and real-host evidence.
 
 ## Verification
 
