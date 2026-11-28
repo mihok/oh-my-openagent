@@ -18,8 +18,12 @@ type Slice = (typeof SLICES)[number]
 type ParityStatus = "pending" | "passing"
 type ParityRow = { slice: Slice; status: ParityStatus }
 
-const rows = <Name extends string>(slice: Slice, names: readonly Name[]): Record<Name, ParityRow> =>
-  Object.fromEntries(names.map((name) => [name, { slice, status: "pending" }])) as Record<Name, ParityRow>
+const rows = <Name extends string>(
+  slice: Slice,
+  names: readonly Name[],
+  status: ParityStatus = "pending",
+): Record<Name, ParityRow> =>
+  Object.fromEntries(names.map((name) => [name, { slice, status }])) as Record<Name, ParityRow>
 
 // V1 plugin hook points (the keys V1 returns to OpenCode 1).
 const HOOK_POINTS = {
@@ -38,19 +42,23 @@ const HOOK_POINTS = {
 }
 
 // Built-in agents (config BuiltinAgentNameSchema).
-const AGENTS = rows("agents", [
-  "sisyphus",
-  "hephaestus",
-  "prometheus",
-  "oracle",
-  "librarian",
-  "explore",
-  "multimodal-looker",
-  "metis",
-  "momus",
-  "atlas",
-  "sisyphus-junior",
-])
+const AGENTS = rows(
+  "agents",
+  [
+    "sisyphus",
+    "hephaestus",
+    "prometheus",
+    "oracle",
+    "librarian",
+    "explore",
+    "multimodal-looker",
+    "metis",
+    "momus",
+    "atlas",
+    "sisyphus-junior",
+  ],
+  "passing",
+)
 
 // Tools V1 registers with every optional feature enabled.
 const TOOLS = {
@@ -96,7 +104,6 @@ const TOOLS = {
 
 // Hooks V1 creates (createHooks keys).
 const HOOKS = {
-  ...rows("agents", ["noSisyphusGpt", "noHephaestusNonGpt"]),
   ...rows("delegation", [
     "backgroundNotificationHook",
     "delegateTaskRetry",
@@ -110,6 +117,8 @@ const HOOKS = {
     "btwSideContextInjector",
     "categorySkillReminder",
     "contextInjectorMessagesTransform",
+    "noHephaestusNonGpt",
+    "noSisyphusGpt",
     "directoryAgentsInjector",
     "directoryReadmeInjector",
     "hephaestusAgentsMdInjector",
@@ -224,7 +233,7 @@ const BUILTIN_SKILLS = rows("commands-mcp-skills", [
 
 // Feature modules (packages/omo-opencode/src/features/*).
 const FEATURES = {
-  ...rows("agents", ["claude-code-agent-loader"]),
+  ...rows("agents", ["claude-code-agent-loader"], "passing"),
   ...rows("config", ["opengateway-provider"]),
   ...rows("delegation", ["background-agent"]),
   ...rows("context", ["btw-side", "context-injector", "hook-message-injector"]),

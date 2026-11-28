@@ -6,7 +6,7 @@ Native OpenCode V2 host for oh-my-openagent. This directory is additive. The V1 
 
 ## Boundary
 
-- Do not import `@opencode-ai/*` or the V1 plugin pipeline from runtime code in this directory. Parity tests may import V1 modules to read the V1 surface.
+- Runtime code here does not import `@opencode-ai/*`, V1 hook handlers, the V1 plugin entry, or the OpenCode 1 client. It runs V1's config computation only through `compat/v1-config.ts` and translates the result in `compat/` (D-004). Parity tests may import V1 modules to read the V1 surface.
 - Use `@opencode/plugin` and the `Context` domains.
 - Reuse harness-neutral workspace packages from `packages/*-core` when a domain needs their logic.
 - Do not add a production stub. A subsystem is either registered with real behavior or absent.
@@ -25,7 +25,7 @@ mcp/            built-in and configured MCP servers
 skills/         shared, user, project, and runtime skills
 orchestration/  background agents, todos, goal, boulder, team, monitor
 tui/            OpenCode 2 TUI entry
-compat/         event, message, and schema adapters
+compat/         V1 config adapter (v1-config.ts) and V1-to-V2 translations (agent.ts, ...)
 rpc/            diagnostic RPCs
 parity/         V1 surface inventory and its drift test
 ```
