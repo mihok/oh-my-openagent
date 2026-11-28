@@ -2862,7 +2862,6 @@
     "script/platform-red-tracker.test.ts": 74,
     "script/pr-automation-context.test.mjs": 2,
     "script/pr-automation-workflows.test.mjs": 18,
-    "script/pr-cla-replay.test.mjs": 12,
     "script/pr-platform-decision.test.ts": 383,
     "script/pr-review-claims.test.mjs": 18,
     "script/preflight-trust.test.ts": 16,

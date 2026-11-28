@@ -11,7 +11,6 @@ const REVIEWED_UBUNTU_LATEST_JOBS: readonly string[] = [
   "cla.yml/cla",
   "package-labels.yml/ensure-labels",
   "package-labels.yml/label-issue",
-  "pr-automation-signal.yml/signal",
   "refresh-model-capabilities.yml/refresh",
   "review-claims.yml/gate",
   "review-claims.yml/stale-sweep",

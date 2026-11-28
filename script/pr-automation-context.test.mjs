@@ -1,69 +1,43 @@
 import { expect, test } from "bun:test"
-import { resolveAutomationPR, prepareCLAEvent } from "./pr-automation-context.mjs"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { resolveAutomationPR } from "./pr-automation-context.mjs"
 
-function fixture() {
+function fixture(eventName = "pull_request") {
   const pr = {
     number: 42,
     state: "open",
     title: "$(exit 1)",
-    body: "fork metadata",
-    head: { sha: "abc", repo: { id: 2 } },
+    body: "branch metadata",
+    head: { sha: "abc", repo: { id: 1 } },
     base: { repo: { id: 1, full_name: "owner/project" } },
   }
-  const run = {
-    path: ".github/workflows/pr-automation-signal.yml",
-    event: "pull_request",
-    status: "completed",
-    conclusion: "success",
-    repository: { full_name: "owner/project" },
-    head_repository: { id: 2, owner: { login: "fork-owner" } },
-    head_branch: "feature",
-    head_sha: "abc",
-    pull_requests: [],
-  }
   const requests = []
-  const outputs = new Map()
   const github = {
     rest: {
-      actions: { getWorkflowRun: async () => ({ data: run }) },
       pulls: {
-        get: async () => ({ data: pr }),
-        list: () => {},
+        get: async (args) => {
+          requests.push(args)
+          return { data: pr }
+        },
       },
     },
-    paginate: async (_method, args) => {
-      requests.push(args)
-      return [pr]
-    },
   }
-  const context = { repo: { owner: "owner", repo: "project" }, payload: { workflow_run: { id: 123 } } }
-  const core = { info() {}, setOutput: (name, value) => outputs.set(name, value) }
-  return { pr, run, requests, outputs, github, context, core }
+  const context = {
+    repo: { owner: "owner", repo: "project" },
+    eventName,
+    payload: { pull_request: { number: 42, head: { sha: "abc" } } },
+  }
+  const core = { info() {} }
+  return { pr, requests, github, context, core }
 }
 
-test("fork runs with no associated PRs resolve through server metadata", async () => {
-  const f = fixture()
+test.each(["pull_request", "pull_request_review"])("a %s event re-reads its PR from the API", async (eventName) => {
+  const f = fixture(eventName)
   expect(await resolveAutomationPR(f)).toBe(f.pr)
-  expect(f.requests).toEqual([
-    {
-      owner: "owner",
-      repo: "project",
-      state: "open",
-      head: "fork-owner:feature",
-      per_page: 100,
-    },
-  ])
+  expect(f.requests).toEqual([{ owner: "owner", repo: "project", pull_number: 42 }])
 })
 
-test("associated PRs still require an exact current head and fork repository", async () => {
+test("an event whose PR head has advanced is ignored as stale", async () => {
   const f = fixture()
-  f.run.pull_requests = [{ number: 42 }]
-  f.pr.head.repo.id = 99
-  expect(await resolveAutomationPR(f)).toBeUndefined()
-  f.pr.head.repo.id = 2
   f.pr.head.sha = "new-head"
   expect(await resolveAutomationPR(f)).toBeUndefined()
 })
@@ -77,44 +51,21 @@ test("closed and foreign-base PRs cannot receive writes", async () => {
   expect(await resolveAutomationPR(f)).toBeUndefined()
 })
 
-test("a forged workflow name does not replace exact path and event authority", async () => {
-  const f = fixture()
-  f.run.path = ".github/workflows/attacker.yml"
-  await expect(resolveAutomationPR(f)).rejects.toThrow("Not a successful")
-  f.run.path = ".github/workflows/pr-automation-signal.yml"
-  f.run.event = "push"
-  await expect(resolveAutomationPR(f)).rejects.toThrow("Not a successful")
+test("non-PR events and events without a PR number fail closed", async () => {
+  const f = fixture("push")
+  await expect(resolveAutomationPR(f)).rejects.toThrow("Not a pull request event")
+  f.context.eventName = "pull_request"
+  f.context.payload = {}
+  await expect(resolveAutomationPR(f)).rejects.toThrow("does not identify a pull request")
 })
 
-test("unsuccessful and foreign-repository signals fail closed", async () => {
-  const f = fixture()
-  f.run.conclusion = "failure"
-  await expect(resolveAutomationPR(f)).rejects.toThrow("Not a successful")
-  f.run.conclusion = "success"
-  f.run.repository.full_name = "other/project"
-  await expect(resolveAutomationPR(f)).rejects.toThrow("Not a successful")
-})
-
-test("ambiguous associated PRs fail closed", async () => {
-  const f = fixture()
-  f.run.pull_requests = [{ number: 42 }, { number: 43 }]
-  await expect(resolveAutomationPR(f)).rejects.toThrow("one current PR")
-})
-
-test("CLA adapter serializes API-derived PR metadata as data", async () => {
-  const f = fixture()
-  const dir = await mkdtemp(join(tmpdir(), "pr-automation-"))
-  try {
-    const eventPath = join(dir, "event.json")
-    expect(await prepareCLAEvent({ ...f, eventPath })).toBe(f.pr)
-    expect(JSON.parse(await readFile(eventPath, "utf8"))).toEqual({
-      action: "synchronize",
-      number: 42,
-      pull_request: f.pr,
-      repository: f.pr.base.repo,
-    })
-    expect(f.outputs.get("pr_number")).toBe(42)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+test("a manual recheck requires an open PR in this repository", async () => {
+  const f = fixture("workflow_dispatch")
+  f.context.payload = { inputs: { pr_number: "42" } }
+  expect(await resolveAutomationPR(f)).toBe(f.pr)
+  f.context.payload = { inputs: { pr_number: "abc" } }
+  await expect(resolveAutomationPR(f)).rejects.toThrow("Invalid PR number")
+  f.context.payload = { inputs: { pr_number: "42" } }
+  f.pr.state = "closed"
+  await expect(resolveAutomationPR(f)).rejects.toThrow("Manual recheck")
 })

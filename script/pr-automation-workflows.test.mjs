@@ -21,34 +21,46 @@ function assertTrustedCheckouts(w) {
   }
 }
 
-test("one privileged consumer acts on the read-only signal; no PR bot runs on pull_request_target", () => {
-  for (const name of ["cla", "review-claims", "package-labels", "pr-automation", "pr-automation-signal"]) {
+test("PR events start PR Automation directly; no PR bot runs on pull_request_target", () => {
+  for (const name of ["cla", "review-claims", "package-labels", "pr-automation"]) {
     const w = workflow(name)
     expect(w.on.pull_request_target).toBeUndefined()
     const steps = Object.values(w.jobs).flatMap((job) => job.steps ?? [])
     expect(steps.some((step) => step.uses?.startsWith("actions/download-artifact"))).toBe(false)
     assertTrustedCheckouts(w)
   }
-  expect(workflow("pr-automation").on.workflow_run).toEqual({
-    workflows: ["PR Automation Signal"],
-    types: ["completed"],
-  })
+  const on = workflow("pr-automation").on
+  expect(on.workflow_run).toBeUndefined()
+  expect(on.pull_request.types).toContain("labeled")
+  expect(on.pull_request_review.types).toEqual(["submitted"])
   for (const name of ["cla", "review-claims", "package-labels"]) expect(workflow(name).on.workflow_run).toBeUndefined()
 })
 
-test("the fork signal never executes PR code or obtains a write token", () => {
-  const w = workflow("pr-automation-signal")
-  expect(w.name).toBe("PR Automation Signal")
-  expect(w.permissions).toEqual({ contents: "read" })
-  expect(w.on.pull_request.types).toContain("labeled")
-  expect(w.on.pull_request_review.types).toEqual(["submitted"])
-  expect(w.jobs.signal.steps.some((step) => step.uses)).toBe(false)
+test.each([
+  ["a same-repository PR", "pull_request", "owner/project", true],
+  ["a same-repository review", "pull_request_review", "owner/project", true],
+  ["a fork PR, whose token is read-only", "pull_request", "fork/project", false],
+  ["a manual recheck", "workflow_dispatch", undefined, true],
+])("#given %s #then the automation job runs: %p", (_name, eventName, headRepo, runs) => {
+  const github = {
+    event_name: eventName,
+    repository: "owner/project",
+    event: headRepo === undefined ? {} : { pull_request: { head: { repo: { full_name: headRepo } } } },
+  }
+  expect(evaluateStep(automation().if, { github, steps: {} })).toBe(runs)
+})
+
+test("PR Automation posts no CLA check", () => {
+  const steps = automation().steps
+  expect(steps.some((step) => step.id === "cla_state")).toBe(false)
+  expect(steps.some((step) => String(step.with?.script ?? "").includes("name: 'cla'"))).toBe(false)
+  expect(workflow("pr-automation").jobs["notice-skipped-signal"]).toBeUndefined()
 })
 
 test("renamed checkouts cannot execute fork heads or fork repositories", () => {
   for (const mutation of [
-    { ref: "${{ github.event.workflow_run.head_sha }}" },
-    { repository: "${{ github.event.workflow_run.head_repository.full_name }}" },
+    { ref: "${{ github.event.pull_request.head.sha }}" },
+    { repository: "${{ github.event.pull_request.head.repo.full_name }}" },
   ]) {
     const w = workflow("pr-automation")
     const step = w.jobs.automation.steps.find((step) => step.uses?.startsWith("actions/checkout@"))
@@ -83,33 +95,18 @@ test("CLA signing and administrator rechecks remain reachable", () => {
   expect(w.jobs.cla.steps.some((step) => step.name === "Report CLA result on the current PR head")).toBe(true)
 })
 
-test("a cancelled or skipped signal never disappears silently", () => {
-  const notice = workflow("pr-automation").jobs["notice-skipped-signal"]
-  expect(notice.if).toContain("github.event_name == 'workflow_run'")
-  expect(notice.if).toContain("github.event.workflow_run.conclusion == 'cancelled'")
-  expect(notice.if).toContain("github.event.workflow_run.conclusion == 'skipped'")
-  expect(notice.permissions).toEqual({ actions: "read", "pull-requests": "read" })
-  expect((notice.steps ?? []).some((step) => step.uses?.startsWith("actions/checkout"))).toBe(false)
-  const script = notice.steps.find((step) => step.uses?.startsWith("actions/github-script")).with.script
-  expect(script).toContain("listWorkflowRuns")
-  expect(script).toContain("workflow_id: 'pr-automation-signal.yml'")
-  expect(script).toContain("core.warning")
-  expect(script).toContain("head_sha: head")
-})
-
 // Each part reports on its own head: an earlier part's failure must not skip a later part's check, and the job still
 // fails. GitHub implies success() for a step without a status function, so every part must say always().
-const PARTS = ["cla_state", "review_claims", "ensure_labels", "package_labels"]
+const PARTS = ["review_claims", "ensure_labels", "package_labels"]
 
 test.each([
-  ["cla_state", "failure"],
   ["review_claims", "failure"],
   ["ensure_labels", "failure"],
-])("#given %s ended %s #then every later part and the cla report still run", (failed, outcome) => {
+])("#given %s ended %s #then every later part still runs", (failed, outcome) => {
   const steps = automation().steps
   const outcomes = Object.fromEntries(PARTS.map((id) => [id, { outcome: id === failed ? outcome : "success" }]))
   const context = { github: {}, steps: { pr: { outcome: "success", outputs: { pr_number: "7" } }, ...outcomes } }
-  const reporters = [...PARTS.slice(1), "Report CLA result on the current PR head"]
+  const reporters = PARTS.slice(1)
   for (const key of reporters) {
     const step = steps.find((step) => step.id === key || step.name === key)
     expect(String(step.if).startsWith("always()")).toBe(true)
@@ -119,10 +116,10 @@ test.each([
 })
 
 test.each([
-  [["success", "success", "success", "success"], 0],
-  [["failure", "success", "success", "success"], 1],
-  [["success", "failure", "skipped", "success"], 1],
-  [["success", "success", "success", "failure"], 1],
+  [["success", "success", "success"], 0],
+  [["failure", "success", "success"], 1],
+  [["success", "failure", "skipped"], 1],
+  [["success", "success", "failure"], 1],
 ])("#given part outcomes %j #then the job exits %d", (outcomes, code) => {
   const step = automation().steps.find((step) => step.name === "Fail when any part failed")
   expect(step.if).toBe("always()")
@@ -134,64 +131,3 @@ test.each([
 function evaluateStep(condition, { github, steps }) {
   return evaluate(String(condition), { github, needs: {}, matrix: {}, steps })
 }
-
-// A push cancels the signal of the head it replaced, so the notice must warn only when the skipped head is still the
-// head of an open PR and no newer signal covers it.
-test.each([
-  ["a superseded head", "new-head", 0],
-  ["a live head with no newer signal", "old-head", 1],
-])("#given %s #then the skipped-signal notice warns only for a live head", async (_name, liveHead, warnings) => {
-  const notice = workflow("pr-automation").jobs["notice-skipped-signal"]
-  const script = notice.steps.find((step) => step.uses?.startsWith("actions/github-script")).with.script
-  const warned = []
-  const github = {
-    rest: {
-      actions: { listWorkflowRuns: async () => ({ data: { workflow_runs: [{ id: 10, run_number: 1 }] } }) },
-      pulls: {
-        list: async (args) => {
-          expect(args).toMatchObject({ owner: "owner", repo: "project", state: "open", head: "owner:feature" })
-          return { data: [{ number: 7, head: { sha: liveHead } }] }
-        },
-      },
-    },
-  }
-  const context = {
-    repo: { owner: "owner", repo: "project" },
-    workflow: "PR Automation",
-    payload: {
-      workflow_run: {
-        id: 10,
-        head_sha: "old-head",
-        head_branch: "feature",
-        head_repository: { owner: { login: "owner" } },
-      },
-    },
-  }
-  const summary = { addHeading: () => summary, addRaw: () => summary, write: async () => {} }
-  const core = { info() {}, warning: (message) => warned.push(message), summary }
-  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
-  await new AsyncFunction("github", "context", "core", script)(github, context, core)
-  expect(warned).toHaveLength(warnings)
-})
-
-test("#given a signal from a deleted fork #then the notice warns instead of failing", async () => {
-  const notice = workflow("pr-automation").jobs["notice-skipped-signal"]
-  const script = notice.steps.find((step) => step.uses?.startsWith("actions/github-script")).with.script
-  const warned = []
-  const github = {
-    rest: {
-      actions: { listWorkflowRuns: async () => ({ data: { workflow_runs: [{ id: 10, run_number: 1 }] } }) },
-      pulls: { list: async () => ({ data: [] }) },
-    },
-  }
-  const context = {
-    repo: { owner: "owner", repo: "project" },
-    workflow: "PR Automation",
-    payload: { workflow_run: { id: 10, head_sha: "old-head", head_branch: "feature", head_repository: null } },
-  }
-  const summary = { addHeading: () => summary, addRaw: () => summary, write: async () => {} }
-  const core = { info() {}, warning: (message) => warned.push(message), summary }
-  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
-  await new AsyncFunction("github", "context", "core", script)(github, context, core)
-  expect(warned).toHaveLength(1)
-})

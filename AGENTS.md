@@ -411,13 +411,14 @@ Adding the `ci:full-matrix` label (the only opt-in label for macOS/Windows on a 
 | `sisyphus-agent.yml` | @mention or manual dispatch | AI agent handles issues/PRs |
 | `refresh-model-capabilities.yml` | weekly cron / dispatch | Refresh model capabilities from models.dev API |
 | `cla.yml` | issue_comment (signing / `recheck`) | Records CLA signatures; every run keeps its own never-cancelled group |
-| `pr-automation-signal.yml` | PR events (read-only, no secrets) | Signal that wakes the privileged PR consumer; one run per PR (newer event cancels the older) |
-| `pr-automation.yml` | workflow_run on PR Automation Signal / dispatch (`pr_number`) | ONE job per PR event: CLA check (`cla`), review-claim reconcile (`Review claim gate`), package labels; each part posts its own check and the job fails if any part failed |
+| `pr-automation.yml` | PR events (same-repository heads only; fork PRs skip) / dispatch (`pr_number`) | ONE job per PR event: review-claim reconcile (`Review claim gate`), package labels; each part reports on its own and the job fails if any part failed; a newer event for the same PR cancels the older run |
 | `lint-workflows.yml` | push/PR touching `.github/workflows/**` | actionlint only (`shellcheck=""` disables shellcheck) |
 | `web-ci.yml` | push/PR to master/dev touching `packages/web/**`, `docs/**`, or the workflow file itself | format-check, lint, type-check, next build, opennextjs-cloudflare build |
 | `web-deploy.yml` | push to master/dev touching `packages/web/**`, `docs/**`, or the workflow file itself, OR manual dispatch | Cloudflare Workers deploy via `cloudflare/wrangler-action@v4` to the Sisyphus Labs account (`omo-production` environment, `CLOUDFLARE_API_TOKEN` scoped to Workers scripts + omo.dev zone routes) |
 | `package-labels.yml` | issues opened/edited | Auto-applies package labels to issues (PR labels: `pr-automation.yml`) |
 | `stats.yml` | weekly cron (Sun) / dispatch | Runs `script/stats.ts` (npm + GitHub-release download counts) |
+
+**PR automation in `mihok/oh-my-openagent` diverges from `code-yeongyu/oh-my-openagent`.** Here PR events start `pr-automation.yml` directly, it posts no CLA check, and `pr-automation-signal.yml` does not exist. `cla.yml` and the PR Automation Signal workflow are disabled in this repository's Actions settings. When merging `code-yeongyu/oh-my-openagent` `dev`, resolve every conflict in `pr-automation.yml`, `pr-automation-signal.yml`, `cla.yml`, `script/pr-automation-context.mjs`, `script/pr-cla-replay.test.mjs` and their tests in favour of this setup: keep the direct PR-event triggers and the same-repository head condition, keep the CLA steps and the skipped-signal notice out, and keep `pr-automation-signal.yml` and `script/pr-cla-replay.test.mjs` deleted. Carry over unrelated upstream improvements to the review claim gate and package labels.
 
 ## CHANGELOG FRAGMENTS
 
