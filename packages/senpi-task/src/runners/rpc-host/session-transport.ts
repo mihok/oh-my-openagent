@@ -1,9 +1,17 @@
-import type { RpcClient, RpcExtensionUIResponse, RpcSessionState, RpcTransportGoneError } from "@code-yeongyu/senpi"
+import type {
+  NewSessionOptions,
+  RpcClient,
+  RpcExtensionUIResponse,
+  RpcSessionState,
+  RpcTransportGoneError,
+} from "@code-yeongyu/senpi"
 
 import { loadSenpiBarrel, senpiProbeHost, senpiRpcClient, type SenpiHostProtocolInfo } from "../../lazy/senpi-barrel"
 import type { SenpiThinkingLevel } from "../../senpi/thinking-level"
+import { designatedChainOf } from "../designated-fallback-profile"
 import type { RpcEntriesResult, RpcSwitchSessionResult } from "../types"
 import { HostUnavailableError, TASK_DAEMON_PROTOCOL_VERSION, TASK_DAEMON_REQUIRED_CAPABILITIES } from "./daemon"
+import type { HostRunHoldClient } from "./task-parent-wire"
 
 /**
  * How a child session reaches the daemon: the engine-client port omo depends on, the senpi adapter
@@ -14,23 +22,43 @@ import { HostUnavailableError, TASK_DAEMON_PROTOCOL_VERSION, TASK_DAEMON_REQUIRE
 export type HostPromptDisposition = Awaited<ReturnType<RpcClient["prompt"]>>
 /** How the host settled a steer/follow-up: delivered to the running turn, or queued behind it. */
 export type HostQueuedInputDisposition = Awaited<ReturnType<RpcClient["steer"]>>
+/** What the host holds for each input id (`get_pending_inputs`, senpi#3549). */
+export type HostPendingInputs = Awaited<ReturnType<RpcClient["getPendingInputs"]>>
 
 /** omo's structural view of the engine's `RpcClient`; the pinned engine may predate its fields. */
-export interface HostRpcClient {
+export interface HostRpcClient extends HostRunHoldClient {
   start(): Promise<void>
   stop(): Promise<void>
   onEvent(listener: (record: unknown) => void): () => void
   openSession(options: HostOpenSessionWire): Promise<{ sessionId: string; attached?: boolean }>
   closeSession(sessionId?: string): Promise<void>
+  listSessions?(options: { include_workers: boolean }): Promise<readonly { sessionId: string }[]>
   sendExtensionUIResponse(response: RpcExtensionUIResponse): Promise<void>
-  prompt(message: string, options?: { streamingBehavior?: "steer" | "followUp"; clientMessageId?: string }): Promise<HostPromptDisposition>
-  steer(message: string, images?: undefined, recovery?: { clientMessageId?: string }): Promise<HostQueuedInputDisposition>
-  followUp(message: string, images?: undefined, recovery?: { clientMessageId?: string }): Promise<HostQueuedInputDisposition>
+  prompt(
+    message: string,
+    options?: { streamingBehavior?: "steer" | "followUp"; clientMessageId?: string },
+  ): Promise<HostPromptDisposition>
+  steer(
+    message: string,
+    images?: undefined,
+    recovery?: { clientMessageId?: string },
+  ): Promise<HostQueuedInputDisposition>
+  followUp(
+    message: string,
+    images?: undefined,
+    recovery?: { clientMessageId?: string },
+  ): Promise<HostQueuedInputDisposition>
+  /** Absent on an engine before senpi#3549. */
+  getPendingInputs?(knownClientMessageIds?: readonly string[]): Promise<HostPendingInputs>
   abort(): Promise<void>
   getState(): Promise<RpcSessionState>
   getAvailableModels(): ReturnType<RpcClient["getAvailableModels"]>
   getEntries(since?: string): Promise<RpcEntriesResult>
   switchSession(sessionPath: string): Promise<RpcSwitchSessionResult>
+  setSessionContext(
+    patch: Readonly<Record<string, string | number | boolean | null>>,
+    sessionId?: string,
+  ): Promise<void>
 }
 
 /** A session's own fallback policy, held in memory by the host (senpi `retry_fallback_profile`). */
@@ -39,25 +67,25 @@ export interface HostRetryFallbackProfile {
   readonly fallbackChains: Readonly<Record<string, readonly string[]>>
 }
 
-/** The capability a host advertises when it honors `open_session.retryFallback`. */
-export const RETRY_FALLBACK_PROFILE_CAPABILITY = "retry_fallback_profile"
-
 /** The wire shape of `open_session`, in the engine's names. */
 export interface HostOpenSessionWire {
+  readonly spawnedBy?: NewSessionOptions["spawnedBy"]
   readonly sessionPath: string
   readonly cwd: string
   readonly provider?: string
   readonly modelId?: string
   readonly thinkingLevel?: SenpiThinkingLevel
-  readonly kind: string
+  readonly kind: HostSessionOpenInput["kind"]
   readonly context: Readonly<Record<string, string>>
   readonly retain_on_disconnect: boolean
   readonly auto_title: boolean
   readonly retryFallback?: HostRetryFallbackProfile
+  readonly permissionPreset?: string
 }
 
 /** The immutable launch profile of one child session, in omo's names. */
 export interface HostSessionOpenInput {
+  readonly spawnedBy?: NewSessionOptions["spawnedBy"]
   readonly sessionPath: string
   readonly cwd: string
   readonly provider?: string
@@ -67,13 +95,20 @@ export interface HostSessionOpenInput {
   readonly context: Readonly<Record<string, string>>
   readonly retainOnDisconnect: boolean
   readonly autoTitle: boolean
-  /** Sent only to a host advertising `retry_fallback_profile`; an older host opens without it. */
+  /** Every host that opens a child advertises `retry_fallback_profile` (a required capability). */
   readonly retryFallback?: HostRetryFallbackProfile
+  /** The parent's approval mode a child in the task host opens with (#6189 F2c); the host cannot see the parent. */
+  readonly permissionPreset?: string
 }
 
 export interface HostRpcClientOptions {
   readonly socketPath: string
   readonly onDisconnect: (error: RpcTransportGoneError) => void
+  /**
+   * The agent dir the task host was launched in, where it wrote its launch key record. The engine client proves the
+   * host there and only there (senpi#7568); omo always names it, never leaving the engine to its own default.
+   */
+  readonly keyRoot: string
 }
 
 export type HostRpcClientFactory = (options: HostRpcClientOptions) => Promise<HostRpcClient>
@@ -83,18 +118,24 @@ export type HostProtocolProbe = (socketPath: string) => Promise<SenpiHostProtoco
 export async function createSenpiRpcClient(options: HostRpcClientOptions): Promise<HostRpcClient> {
   await loadSenpiBarrel()
   const RpcClient = senpiRpcClient()
-  return new RpcClient({ socketPath: options.socketPath, onDisconnect: options.onDisconnect })
+  return new RpcClient({
+    socketPath: options.socketPath,
+    onDisconnect: options.onDisconnect,
+    keyRoot: options.keyRoot,
+  })
 }
 
-export async function probeWithEngine(socketPath: string): Promise<SenpiHostProtocolInfo | undefined> {
+/** The engine's probe of a task host, proving it under `keyRoot`, the agent dir the host was launched in. */
+export async function probeWithEngine(socketPath: string, keyRoot: string): Promise<SenpiHostProtocolInfo | undefined> {
   await loadSenpiBarrel()
-  return senpiProbeHost()({ socket: socketPath })
+  return senpiProbeHost()({ socket: socketPath, keyRoot })
 }
 
 export function toWireOpen(input: HostSessionOpenInput): HostOpenSessionWire {
   return {
     sessionPath: input.sessionPath,
     cwd: input.cwd,
+    ...(input.spawnedBy === undefined ? {} : { spawnedBy: input.spawnedBy }),
     ...(input.provider === undefined ? {} : { provider: input.provider }),
     ...(input.modelId === undefined ? {} : { modelId: input.modelId }),
     ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
@@ -103,6 +144,7 @@ export function toWireOpen(input: HostSessionOpenInput): HostOpenSessionWire {
     retain_on_disconnect: input.retainOnDisconnect,
     auto_title: input.autoTitle,
     ...(input.retryFallback === undefined ? {} : { retryFallback: input.retryFallback }),
+    ...(input.permissionPreset === undefined ? {} : { permissionPreset: input.permissionPreset }),
   }
 }
 
@@ -112,7 +154,10 @@ export function toWireOpen(input: HostSessionOpenInput): HostOpenSessionWire {
  * child-process runner (`capability`); anything else fails closed - a refused client never starts a
  * second host beside the daemon (invariant I1).
  */
-export function assertHostUsable(info: SenpiHostProtocolInfo | undefined): SenpiHostProtocolInfo {
+export function assertHostUsable(
+  info: SenpiHostProtocolInfo | undefined,
+  retryFallback?: HostRetryFallbackProfile,
+): SenpiHostProtocolInfo {
   if (info === undefined) {
     throw new HostUnavailableError("host_unreachable", {
       fallbackAllowed: false,
@@ -127,7 +172,14 @@ export function assertHostUsable(info: SenpiHostProtocolInfo | undefined): Senpi
   }
   const missing = TASK_DAEMON_REQUIRED_CAPABILITIES.filter((capability) => !info.capabilities.includes(capability))
   if (missing.length > 0) {
-    throw new HostUnavailableError("capability", { fallbackAllowed: true, detail: `missing ${missing.join(", ")}` })
+    const chain =
+      retryFallback === undefined || !missing.includes("retry_fallback_profile")
+        ? ""
+        : `; the child's designated models (${designatedChainOf(retryFallback)}) cannot be held to on this host`
+    throw new HostUnavailableError("capability", {
+      fallbackAllowed: true,
+      detail: `missing ${missing.join(", ")}${chain}`,
+    })
   }
   return info
 }

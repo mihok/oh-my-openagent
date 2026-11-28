@@ -89,17 +89,16 @@ describe("runSenpiInstaller", () => {
     await writeFile(
       join(agentDir, "settings.json"),
       JSON.stringify({
-        packages: [
-          "keep-me",
-          relative(agentDir, legacyGoal),
-          legacyWebfetch,
-          pluginPath,
-        ],
+        packages: ["keep-me", relative(agentDir, legacyGoal), legacyWebfetch, pluginPath],
       }),
     )
 
     // when
-    await runSenpiInstaller({ env: { HOME: await makeAgentDir(), SENPI_CODING_AGENT_DIR: agentDir }, repoRoot, pluginPath })
+    await runSenpiInstaller({
+      env: { HOME: await makeAgentDir(), SENPI_CODING_AGENT_DIR: agentDir },
+      repoRoot,
+      pluginPath,
+    })
 
     // then
     const settings = await readSettings(agentDir)
@@ -153,11 +152,15 @@ describe("runSenpiInstaller", () => {
     const original = await readFile(runtimeEntry)
     await writeFixtureFile(
       join(pluginPath, "runtime", "ast-grep-mcp", "manifest.json"),
-      `${JSON.stringify({
-        sha256: createHash("sha256").update(original).digest("hex"),
-        mode: 0o755,
-        stagedAtUtc: "2026-08-03T00:00:00.000Z",
-      }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          sha256: createHash("sha256").update(original).digest("hex"),
+          mode: 0o755,
+          stagedAtUtc: "2026-08-03T00:00:00.000Z",
+        },
+        null,
+        2,
+      )}\n`,
     )
     await writeFile(runtimeEntry, "#!/usr/bin/env node\nthrow new Error('corrupted runtime')\n", "utf8")
     await chmod(runtimeEntry, 0o755)
@@ -258,16 +261,19 @@ describe("runSenpiInstaller", () => {
     expect(await backupFiles(agentDir)).toHaveLength(0)
   })
 
-  test("#given packed plugin missing the lazy task runtime #when installing #then settings stay unchanged", async () => {
-    const agentDir = await makeAgentDir()
-    const pluginPath = await makePluginFixture()
-    await rm(join(pluginPath, "extensions", "omo-task.js"))
+  test.each(["omo-task.js", "omo-memory-sync-rpc.js"])(
+    "#given packed plugin missing %s #when installing #then settings stay unchanged",
+    async (artifact) => {
+      const agentDir = await makeAgentDir()
+      const pluginPath = await makePluginFixture()
+      await rm(join(pluginPath, "extensions", artifact))
 
-    const install = runSenpiInstaller({ env: { SENPI_CODING_AGENT_DIR: agentDir }, repoRoot, pluginPath })
+      const install = runSenpiInstaller({ env: { SENPI_CODING_AGENT_DIR: agentDir }, repoRoot, pluginPath })
 
-    await expect(install).rejects.toThrow("missing required runtime artifacts")
-    await expect(readFile(join(agentDir, "settings.json"), "utf8")).rejects.toThrow()
-  })
+      await expect(install).rejects.toThrow("missing required runtime artifacts")
+      await expect(readFile(join(agentDir, "settings.json"), "utf8")).rejects.toThrow()
+    },
+  )
 
   // Regression: beta.40 shipped without plugin/skills-conditional, so the bundled x-search component
   // advertised a nonexistent skill path and senpi warned "skill path does not exist" at startup.
@@ -294,7 +300,6 @@ describe("runSenpiInstaller", () => {
     await expect(install).rejects.toThrow("missing required runtime artifacts")
     await expect(readFile(join(agentDir, "settings.json"), "utf8")).rejects.toThrow()
   })
-
 })
 
 describe("runSenpiUninstaller", () => {
@@ -311,7 +316,11 @@ describe("runSenpiUninstaller", () => {
     )
 
     // when
-    const result = await runSenpiUninstaller({ env: { HOME: await makeAgentDir(), SENPI_CODING_AGENT_DIR: agentDir }, repoRoot, pluginPath })
+    const result = await runSenpiUninstaller({
+      env: { HOME: await makeAgentDir(), SENPI_CODING_AGENT_DIR: agentDir },
+      repoRoot,
+      pluginPath,
+    })
 
     // then
     const settings = await readSettings(agentDir)
