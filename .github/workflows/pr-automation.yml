@@ -87,6 +87,7 @@ jobs:
             const allowlist = [
               "code-yeongyu",
               "YeongYU",
+              "mihok",
               "bot*",
               "dependabot*",
               "github-actions*",
