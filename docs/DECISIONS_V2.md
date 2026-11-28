@@ -12,9 +12,7 @@ This file records the decisions for the additive OpenCode V2 host. It is the sou
 
 ## Context
 
-OpenCode 1 and OpenCode 2 use different plugin APIs. The current `dev` branch loads on OpenCode 2 through a `setup` entry that only logs a notice. The V1 runtime remains behind the `server` entry. The project has declined a full upstream V2 port and points users to OmO Native for the complete experience. This branch is a downstream implementation of the full plugin experience for OpenCode 2.
-
-A public reference port exists at `fazulfi/omo-v2` on branch `port/v2`. It is used as behavioral and API reference material, not as a dependency. Its published parity matrix covers an owner-used subset. This branch targets full V1 parity, not that subset.
+OpenCode 1 and OpenCode 2 use different plugin APIs. The `code-yeongyu/oh-my-openagent` `dev` branch loads on OpenCode 2 through a `setup` entry that only logs a notice. The V1 runtime remains behind the `server` entry. That project has declined a full V2 port and points users to OmO Native for the complete experience. This work implements the full plugin experience for OpenCode 2 in `mihok/oh-my-openagent`.
 
 ## Scope
 
@@ -72,13 +70,13 @@ Rationale: the bridge approach has known semantic holes in command interception,
 
 Status: accepted.
 
-### D-003: target the repository V2 pin
+### D-003: target the latest OpenCode release
 
-Decision: author against `@opencode/plugin` 2.0.32, the version pinned by the repository, and validate on the installed OpenCode 2.0.25 host.
+Decision: target the latest OpenCode 2 release, currently 2.4.2. Pin `@opencode/plugin` to that exact version in both `package.json` and `packages/omo-opencode/package.json`, and validate on the same installed host version.
 
-Rationale: the repository already pins 2.0.32. The host loads plugins built against that surface. The real-host smoke is authoritative for compatibility.
+Rationale: staying current is the highest priority for this work. Each OpenCode release can change the plugin API, and a port built against an old surface stops being useful. An exact pin that matches the installed host makes every real-host run test the surface the code was written against.
 
-Status: accepted. Revisit when the repository pin changes.
+Status: accepted. Supersedes the 2.0.32 pin with 2.0.25 host validation. See D-023 for the update process.
 
 ### D-004: no V1 imports in the V2 host
 
@@ -96,13 +94,13 @@ Rationale: V2 has no single `config` mutation hook. Per-domain transforms are th
 
 Status: accepted.
 
-### D-006: agents use transform upsert, with markdown fallback
+### D-006: agents use transform upsert
 
-Decision: register agents through `agent.transform`. If the host does not allow adding a new agent through the editor, write agent markdown under the OpenCode agents directory and use the editor only for updates.
+Decision: register agents through `ctx.agent.transform` with `editor.update(id, ...)`. On 2.4.x, `update` creates the agent from `Agent.Info.default(id)` when the ID does not exist. Do not write agent markdown files.
 
-Rationale: the V2 `AgentEditor` surface has changed across 2.0.x. The implementation must detect the capability and use the supported path.
+Rationale: the documented 2.4.x `AgentEditor` creates missing agents, so the markdown fallback is unnecessary and would write outside the plugin's own state.
 
-Status: accepted. Verify at runtime on 2.0.25 and 2.0.32.
+Status: accepted. The agents slice verifies creation on the real host before relying on it.
 
 ### D-007: one ordered context composer
 
@@ -200,21 +198,21 @@ Rationale: the repository QA contract requires proof on the real harness. V2 plu
 
 Status: accepted.
 
-### D-018: upstream divergence
+### D-018: repository roles
 
-Decision: this is a downstream branch. Do not open a full-port upstream PR. If a slice is upstreamable, keep it additive and V1-neutral.
+Decision: `mihok/oh-my-openagent` is the upstream for this work, and every V2 PR targets its `dev` branch. `code-yeongyu/oh-my-openagent` `dev` is the source of V1 changes. Merge it into the V2 branches regularly so new V1 features become parity rows. Do not open V2 PRs against `code-yeongyu/oh-my-openagent`.
 
-Rationale: upstream has declined the full port and paused the dual-host track. Pretending otherwise wastes review time.
-
-Status: accepted.
-
-### D-019: license and provenance
-
-Decision: preserve the repository license and third-party notices. If code is adapted from `fazulfi/omo-v2`, record the source and attribution in the file header and this document.
-
-Rationale: the reference fork is public under the same license family. Attribution is required and provenance must stay auditable.
+Rationale: `code-yeongyu/oh-my-openagent` has declined the full port. Tracking its `dev` keeps V1 parity current without depending on its review.
 
 Status: accepted.
+
+### D-019: license, provenance, and clean-room implementation
+
+Decision: preserve the repository license and third-party notices. Implement the V2 host only from this repository's V1 source and the official OpenCode V2 documentation and packages. Do not read, copy, or adapt code from third-party V2 ports.
+
+Rationale: a clean-room implementation keeps provenance simple and auditable.
+
+Status: accepted. Supersedes the earlier use of `fazulfi/omo-v2` as reference material.
 
 ### D-020: atomic PR slices
 
@@ -237,6 +235,19 @@ Status: accepted.
 Decision: the V2 config points at `dist/v2`. Switching back to `dist` returns to the current V1/load-only behavior. No user config is rewritten.
 
 Rationale: a failed V2 deploy must not require a rebuild or a config migration.
+
+Status: accepted.
+
+### D-023: OpenCode releases come first
+
+Decision: when OpenCode publishes a new release, updating to it is the next piece of V2 work and preempts slice work. The update is one PR that:
+
+1. installs the new host and bumps the `@opencode/plugin` pin in both manifests;
+2. passes `bun run check:opencode-v2-version`, which fails when the pins disagree, are not exact, differ from the installed host, or trail the latest npm release;
+3. passes the typecheck and unit tests;
+4. reruns every passing parity row on the new host with `bun run qa:opencode-v2` and fixes what broke.
+
+Rationale: D-003 makes currency the top priority. A fixed, scripted process keeps each update small and makes a missed release visible instead of silent.
 
 Status: accepted.
 
@@ -272,9 +283,9 @@ The matrix is implemented as behavior tests, not as a prose claim. Each row has 
 
 | Row | Behavior | Owner | Status |
 |---|---|---|---|
-| 1 | V1 entry loads unchanged | scaffold | pending |
-| 2 | V2 entry loads and exposes `id` + `setup` | scaffold | pending |
-| 3 | `omo.status` RPC returns the bootstrap response | scaffold | pending |
+| 1 | V1 entry loads unchanged | scaffold | passing |
+| 2 | V2 entry loads and exposes `id` + `setup` | scaffold | passing (real host 2.4.2) |
+| 3 | `omo.status` RPC returns the bootstrap response | scaffold | passing (real host 2.4.2) |
 | 4 | `glob` tool call | tools | pending |
 | 5 | `grep` tool call | tools | pending |
 | 6 | tool execute before/after hooks fire | tools | pending |
@@ -305,7 +316,7 @@ The matrix is implemented as behavior tests, not as a prose claim. Each row has 
 | No general slash-command interception | Own commands register their behavior; foreign interception is documented as unsupported | accepted |
 | No compaction auto-continue flag | Event-driven resume; if unsafe, log a startup warning and leave auto-continue off | open |
 | No single config hook | Per-domain transforms with in-memory config | accepted |
-| Agent add may be unavailable | Markdown agent files plus transform updates | open |
+| Agent add may be unavailable | 2.4.x `editor.update` creates missing agents (D-006) | resolved, verify in agents slice |
 | No toast API | TUI notification or log | accepted |
 | No native todo API | Session metadata | accepted |
 | No `session_prompt` TUI slot | `prompt.footer` plus reactive data | accepted |
@@ -317,8 +328,8 @@ The matrix is implemented as behavior tests, not as a prose claim. Each row has 
 Every slice runs:
 
 1. Unit tests for the new modules and the parity rows it owns.
-2. `bun run typecheck:packages`.
-3. A real OpenCode 2 run in an isolated home and XDG sandbox.
+2. `bun run typecheck:packages` and `bun run check:opencode-v2-version`.
+3. A real OpenCode 2 run in an isolated home and XDG sandbox (`bun run qa:opencode-v2 --evidence-dir <dir>`).
 4. A behavior assertion for each flipped parity row.
 5. Evidence written under `.omo/evidence/<date>-<slug>/` and summarized in the PR body.
 6. A V1 regression check that the V1 entry still loads and still exposes `server`.
@@ -328,6 +339,5 @@ The real-host harness uses the installed OpenCode binary, a temporary config roo
 ## Open decisions
 
 - The exact auto-continue mechanism after compaction.
-- The agent registration path when `AgentEditor` cannot add a new agent.
 - The minimum TUI surface for the first TUI slice.
 - Whether the V2 host ships as a package `./v2` export, a separate `dist/v2` directory, or both. The current plan is both: the export for package consumers and the directory for local plugin configs.
