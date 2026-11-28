@@ -71,7 +71,7 @@ describe("upstreamAwareDiffBase", () => {
     expect(r.changed(base, head)).toEqual([])
   })
 
-  test("#given a sync PR with a conflict resolution #then only the resolution stays in the diff", () => {
+  test("#given a sync PR with a conflict resolution #then the resolution is not judged and the base has no conflict markers", () => {
     const r = repo()
     r.git("checkout", "-q", "-b", "dev")
     r.commit("our edit", { "README.md": "ours\n" })
@@ -89,7 +89,31 @@ describe("upstreamAwareDiffBase", () => {
 
     const { base } = upstreamAwareDiffBase({ mergeBase, head, upstreamRef: "upstream", cwd: r.root })
 
-    expect(r.changed(base, head)).toEqual(["README.md"])
+    expect(r.changed(base, head)).toEqual([])
+    expect(r.git("show", `${base}:README.md`)).toBe("ours and theirs")
+    expect(r.git("show", `${base}:src/feature.ts`)).toBe("feature")
+  })
+
+  test("#given a conflict where the sync deletes the file #then the base drops it too", () => {
+    const r = repo()
+    r.git("checkout", "-q", "-b", "dev")
+    r.commit("our edit", { "README.md": "ours\n" })
+    r.git("checkout", "-q", "upstream")
+    r.commit("upstream edit", { "README.md": "theirs\n" })
+    r.git("checkout", "-q", "dev")
+    const mergeBase = r.git("rev-parse", "dev")
+    r.git("checkout", "-q", "-b", "sync")
+    try {
+      r.git("merge", "-q", "--no-edit", "upstream")
+    } catch {
+      r.git("rm", "-q", "README.md")
+      r.git("commit", "-q", "-m", "resolve by deleting")
+    }
+    const head = r.git("rev-parse", "HEAD")
+
+    const { base } = upstreamAwareDiffBase({ mergeBase, head, upstreamRef: "upstream", cwd: r.root })
+
+    expect(r.changed(base, head)).toEqual([])
   })
 
   test("#given a PR that carries upstream and its own edits #then its own edits stay in the diff", () => {
