@@ -25,10 +25,10 @@ const allFeatures = () =>
   })
 
 // A stand-in for any V1 dependency: every property and call returns itself, and it is never a thenable.
-const anything: any = new Proxy(function () {}, {
+const anything: never = new Proxy(function () {}, {
   get: (_target, property) => (property === "then" ? undefined : anything),
   apply: () => anything,
-})
+}) as never
 
 const subdirectories = (dir: string) =>
   readdirSync(dir, { withFileTypes: true })
