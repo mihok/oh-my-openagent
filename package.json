@@ -252,7 +252,7 @@
     "@oh-my-opencode/utils": "workspace:*",
     "@opencode-ai/plugin": "1.18.31",
     "@opencode-ai/sdk": "1.18.31",
-    "@opencode/plugin": "2.0.32",
+    "@opencode/plugin": "2.4.2",
     "@opentui/core": "^0.9.9",
     "@opentui/keymap": "^0.9.9",
     "@types/js-yaml": "^4.0.9",
