@@ -80,11 +80,11 @@ Status: accepted. Supersedes the 2.0.32 pin with 2.0.25 host validation. See D-0
 
 ### D-004: no V1 imports in the V2 host
 
-Decision: runtime code in `packages/omo-opencode/src/v2/` must not import `@opencode-ai/*` or the V1 plugin pipeline. It may import harness-neutral workspace packages. Test files may import V1 modules to read the V1 surface they check parity against (`parity-matrix.test.ts`, `parity/inventory.test.ts`).
+Decision: runtime code in `packages/omo-opencode/src/v2/` must not import `@opencode-ai/*`, V1 hook handlers, the V1 plugin entry, or the OpenCode 1 client. It may import harness-neutral workspace packages. It may run V1's pure config computation, the `config` hook that turns oh-my-openagent's config into agents, commands, MCP servers, and tool permissions ("config in, config out"), but only through `v2/compat/v1-config.ts`, and it translates the result into V2 shapes in `v2/compat/`. Test files may import V1 modules to read the V1 surface they check parity against.
 
-Rationale: the V1 SDK types and client semantics differ from V2. Allowing them in the V2 host would reintroduce the bridge problems and make the host boundary unclear. Tests never ship, and parity can only be checked against the real V1 code.
+Rationale: the V1 SDK types and client semantics differ from V2, and replaying V1's hook pipeline has the semantic holes D-002 lists. V1's config computation has none of them: it is a pure function of config and the model catalog. Reusing it keeps prompts, model resolution, overrides, and permissions identical to V1 and lets them follow upstream syncs, where a rewrite would duplicate about 30 files and drift. Tests never ship, and parity can only be checked against the real V1 code.
 
-Status: accepted. Amended in slice 0b to allow V1 imports in parity tests.
+Status: accepted. Amended in slice 0b (V1 imports in parity tests) and slice 1 (V1 config computation through one adapter).
 
 ### D-005: configuration is loaded once and projected through transforms
 
@@ -100,7 +100,7 @@ Decision: register agents through `ctx.agent.transform` with `editor.update(id, 
 
 Rationale: the documented 2.4.x `AgentEditor` creates missing agents, so the markdown fallback is unnecessary and would write outside the plugin's own state.
 
-Status: accepted. The agents slice verifies creation on the real host before relying on it.
+Status: accepted. Verified on the real 2.4.2 host in slice 1: `editor.update` creates a new agent, and editing a shipped agent (`build`) works.
 
 ### D-007: one ordered context composer
 
@@ -188,7 +188,7 @@ Decision: do not snapshot the model catalog during setup. Resolve models and fal
 
 Rationale: the catalog is empty at setup and populates asynchronously. A setup-time snapshot sends agents to the wrong fallback.
 
-Status: accepted.
+Status: accepted. On 2.4.2 `ctx.model.list()` already returns models during setup and gains more shortly after. The agents slice computes at setup and recomputes on every `model.updated` and `provider.updated` event, then calls `ctx.agent.reload()`. V2's available models are published to the provider-models cache V1's model resolution reads.
 
 ### D-017: QA is real-host and isolated
 
@@ -235,6 +235,22 @@ Status: accepted.
 Decision: the V2 config points at `dist/v2`. Switching back to `dist` returns to the current V1/load-only behavior. No user config is rewritten.
 
 Rationale: a failed V2 deploy must not require a rebuild or a config migration.
+
+Status: accepted.
+
+### D-024: agent sampling settings apply per request
+
+Decision: V1 sets sampling and provider settings on agents (`temperature`, `top_p`, `maxTokens`, `thinking`, `reasoningEffort`, `textVerbosity`, `options`). OpenCode 2 keeps an agent's `request.body` but does not send it, and expects sampling on model variants. The agents slice carries these settings in the agent state (`V2AgentFields.sampling`); the context slice applies them to each request through the `session.hook("context")` options (D-007 step 7). A V1 `variant` maps directly to the V2 model reference's `variant`.
+
+Rationale: setting them on the agent would look applied and do nothing. Model variants are shared by every agent using the model, so they cannot carry per-agent values.
+
+Status: accepted. Projection lands with the context slice.
+
+### D-025: agent ownership
+
+Decision: oh-my-openagent owns the agents it defines or reshapes: its built-in agents, agents named in its config, `OpenCode-Builder`, and V2's `build` and `plan`, which V1 hides and demotes. An owned agent's permissions restart from the base policy every V2 agent gets, followed by V1's rules, so an omo agent that replaces a shipped one (`explore`) behaves as V1's did rather than inheriting the shipped agent's narrower policy. An agent V2 already has that omo does not own (for example one from `.opencode/agents`) is left to V2, because V1 also loads OpenCode's agent folders. An agent V1 marks `disable: true` is removed, as OpenCode 1 did. V1's default agent becomes V2's default through `editor.default`.
+
+Rationale: V2 loads OpenCode's own agent folders natively. Re-registering them from V1 would replace V2's parsing of the user's agents with a translation.
 
 Status: accepted.
 
@@ -293,18 +309,31 @@ Live rows from the scaffold:
 | V2 entry loads and exposes `id` + `setup` | passing (real host 2.4.2) |
 | `omo.status` RPC returns the bootstrap response | passing (real host 2.4.2) |
 
-Pending rows per slice at slice 0b (241 total):
+Rows per slice (241 total; the two agent/model guard hooks moved from agents to context in slice 1, because they react to each prompt):
 
 | Slice | Rows | What it covers |
 |---|---|---|
-| agents | 14 | 11 built-in agents, 2 agent/model guard hooks, the Claude Code agent loader |
+| agents | 12 | 11 built-in agents, the Claude Code agent loader (all passing in slice 1) |
 | config | 19 | the `config` hook point, 17 config keys, the OpenGateway provider |
 | delegation | 19 | tool registration, 8 delegation and session tools, 6 hooks, background agents, 3 config keys |
-| context | 20 | 5 chat/context hook points, 11 injector and detector hooks, 3 context features, 1 config key |
+| context | 22 | 5 chat/context hook points, 13 injector, detector, and agent/model guard hooks, 3 context features, 1 config key |
 | tools | 31 | 3 tool hook points, 7 tools, 18 tool guard and recovery hooks, tool metadata, 2 config keys |
 | commands-mcp-skills | 65 | command interception, 2 hooks, 7 commands, 4 MCP servers, 20 shared and 14 built-in skills, 8 loaders, 9 config keys |
 | continuation | 33 | event and compaction hook points, 7 task and goal tools, 13 hooks, 3 state features, 7 config keys |
 | team-monitor-tui | 40 | 16 team and monitor tools, 8 hooks, 6 features, 7 config keys, 3 TUI registrations |
+
+## OpenCode 2 host facts
+
+Behavior observed on the real 2.4.2 host that the docs do not state, recorded so later slices do not rediscover it:
+
+- Shipped agents: `build`, `plan`, `general`, `explore`, and the hidden `compaction`, `title`, and `summary`.
+- `GET /api/agent` lists the default agent first.
+- A new session has no agent until its first prompt; it takes the default agent then.
+- `POST /api/session/{id}/agent` accepts an agent ID that does not exist (HTTP 204).
+- The RPC encoder rejects output objects with keys holding `undefined` ("Server failed to encode its response"); leave absent fields out.
+- API responses wrap their payload in `data`.
+- With a placeholder `OPENAI_API_KEY`, OpenCode lists OpenAI's models without calling OpenAI, which lets a real-host check exercise model resolution for GPT-only agents.
+- The V2 bundle runs V1 code that reads the shared skills from `dist/skills` at import time, so `dist/v2` needs the full build (`bun run build`), not the `v2-index` node alone.
 
 ## Known gaps and mitigations
 

@@ -1,6 +1,8 @@
 import * as Plugin from "@opencode/plugin/promise/plugin"
 import type { Rpc } from "@opencode/plugin"
+import { createHash } from "node:crypto"
 import { z } from "zod"
+import { registerAgents, type AgentState } from "./agents"
 
 export const PLUGIN_ID = "oh-my-openagent"
 export const BOOTSTRAP_STAGE = "bootstrap"
@@ -13,12 +15,34 @@ const statusOutputSchema = z.object({
 
 type StatusOutput = z.infer<typeof statusOutputSchema>
 
-const statusRpc = {
+const agentSummarySchema = z.object({
+  id: z.string(),
+  disabled: z.boolean().optional(),
+  name: z.string().optional(),
+  mode: z.string().optional(),
+  hidden: z.boolean().optional(),
+  model: z.string().optional(),
+  systemSha256: z.string().optional(),
+  permissions: z.number(),
+})
+
+const agentsOutputSchema = z.object({
+  defaultAgent: z.string().optional(),
+  agents: z.array(agentSummarySchema),
+})
+
+type AgentsOutput = z.infer<typeof agentsOutputSchema>
+
+const omoRpc = {
   id: "omo",
   methods: {
     status: {
       input: z.object({}),
       output: statusOutputSchema,
+    },
+    agents: {
+      input: z.object({}),
+      output: agentsOutputSchema,
     },
   },
   events: {},
@@ -32,17 +56,53 @@ export async function statusHandler(): Promise<StatusOutput> {
   }
 }
 
+// What the host registered, so a real-host check can compare it with what OpenCode serves.
+function summarizeAgents(state: AgentState | undefined): AgentsOutput {
+  if (state === undefined) return { agents: [] }
+  // The RPC encoder rejects keys holding `undefined`, so absent fields are left out.
+  const defined = <T extends Record<string, unknown>>(value: T): T =>
+    Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T
+  return defined({
+    defaultAgent: state.defaultAgent,
+    agents: [...state.agents].map(([id, fields]) =>
+      defined({
+        id,
+        disabled: fields.disabled,
+        name: fields.name,
+        mode: fields.mode,
+        hidden: fields.hidden,
+        model: fields.model ? `${fields.model.providerID}/${fields.model.id}` : undefined,
+        systemSha256: fields.system ? createHash("sha256").update(fields.system).digest("hex") : undefined,
+        permissions: fields.permissions.length,
+      }),
+    ),
+  })
+}
+
 type Cleanup = () => Promise<void> | void
 
 export default Plugin.define({
   id: PLUGIN_ID,
   async setup(context): Promise<Cleanup> {
-    const registrations = [await context.rpc.register(statusRpc, { status: statusHandler })]
+    const cleanups: Cleanup[] = []
+    let agentState: (() => AgentState) | undefined
+    try {
+      const agents = await registerAgents(context)
+      agentState = agents.state
+      cleanups.push(agents.dispose)
+    } catch (error) {
+      console.error("[oh-my-openagent/v2] agent registration failed", error)
+    }
+    const rpc = await context.rpc.register(omoRpc, {
+      status: statusHandler,
+      agents: async () => summarizeAgents(agentState?.()),
+    })
+    cleanups.push(() => rpc.dispose())
 
     return async (): Promise<void> => {
-      for (const registration of registrations.reverse()) {
+      for (const cleanup of cleanups.reverse()) {
         try {
-          await registration.dispose()
+          await cleanup()
         } catch (error) {
           console.error("[oh-my-openagent/v2] cleanup failed", error)
         }
