@@ -2,11 +2,15 @@
 // builds the agents (prompts, models, overrides, permissions) from oh-my-openagent's config. No V1 hook handler, plugin
 // entry, or OpenCode 1 client is used.
 import type { OhMyOpenCodeConfig } from "../../config"
-import { loadPluginConfig } from "../../plugin-config"
+import { validatePluginConfig } from "../../config/validate"
 import { createConfigHandler } from "../../plugin-handlers/config-handler"
 import { createModelCacheState } from "../../plugin-state"
 import { AGENT_DISPLAY_NAMES, getAgentListDisplayName } from "../../shared/agent-display-names"
-import { updateConnectedProvidersCache } from "../../shared/connected-providers-cache"
+import {
+  readConnectedProvidersCache,
+  readProviderModelsCache,
+  updateConnectedProvidersCache,
+} from "../../shared/connected-providers-cache"
 
 export type V1Agent = Record<string, unknown>
 
@@ -25,9 +29,21 @@ export type CatalogProvider = { id: string; models: Record<string, Record<string
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-/** Publishes V2's available models to the cache V1's model resolution reads. */
+/**
+ * Publishes V2's available models to the cache V1's model resolution reads. V2's catalog is authoritative: V1's cache
+ * keeps any provider it does not see reported, and the cache directory is shared with V1 installs, so every provider
+ * the cache remembers and V2 lacks is reported with no models, which removes it.
+ */
 export async function publishModelCatalog(providers: readonly CatalogProvider[]): Promise<void> {
-  const data = { connected: providers.map((provider) => provider.id), all: [...providers] }
+  const current = new Set(providers.map((provider) => provider.id))
+  const cached = readProviderModelsCache()
+  const remembered = new Set([
+    ...(readConnectedProvidersCache() ?? []),
+    ...(cached?.connected ?? []),
+    ...Object.keys(cached?.models ?? {}),
+  ])
+  const gone = [...remembered].filter((id) => !current.has(id)).map((id) => ({ id, models: {} }))
+  const data = { connected: [...current], all: [...providers, ...gone] }
   await updateConnectedProvidersCache({ provider: { list: async () => ({ data }) } })
 }
 
@@ -57,7 +73,8 @@ function byConfigKey(agents: Record<string, unknown>, names: Map<string, string>
 }
 
 export async function computeV1Config(input: { directory: string; model?: string }): Promise<V1ConfigResult> {
-  const pluginConfig = loadPluginConfig(input.directory, undefined)
+  // V1's `loadPluginConfig` is exactly this call.
+  const pluginConfig = validatePluginConfig(input.directory).config
   const handler = createConfigHandler({
     ctx: { directory: input.directory },
     pluginConfig,

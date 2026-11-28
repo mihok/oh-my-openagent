@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { _resetMemCacheForTesting } from "../../shared/connected-providers-cache"
+import {
+  _resetMemCacheForTesting,
+  readConnectedProvidersCache,
+  readProviderModelsCache,
+} from "../../shared/connected-providers-cache"
 import { computeV1Config, publishModelCatalog, type CatalogProvider } from "./v1-config"
 
 const FREE_CATALOG: CatalogProvider[] = [{ id: "opencode", models: { "big-pickle": { id: "big-pickle" } } }]
@@ -11,22 +15,45 @@ const GPT_CATALOG: CatalogProvider[] = [
   { id: "openai", models: { "gpt-6-sol": { id: "gpt-6-sol" }, "gpt-5.6-sol": { id: "gpt-5.6-sol" } } },
 ]
 
+// The test process shares one home with every other test file, and some of them write a user config there, so each
+// test gets its own home: `<root>/home`, with the project at `<root>/work`.
+let root: string
 let project: string
+let previousHome: string | undefined
 
 beforeEach(() => {
-  project = mkdtempSync(join(tmpdir(), "omo-v2-v1config-"))
+  root = mkdtempSync(join(tmpdir(), "omo-v2-v1config-"))
+  project = join(root, "work")
+  mkdirSync(project)
+  previousHome = process.env.HOME
+  process.env.HOME = join(root, "home")
   _resetMemCacheForTesting()
 })
 
 afterEach(() => {
-  rmSync(project, { recursive: true, force: true })
+  process.env.HOME = previousHome
+  rmSync(root, { recursive: true, force: true })
   _resetMemCacheForTesting()
 })
 
 function write(path: string, content: string) {
-  mkdirSync(dirname(join(project, path)), { recursive: true })
-  writeFileSync(join(project, path), content)
+  mkdirSync(dirname(join(root, path)), { recursive: true })
+  writeFileSync(join(root, path), content)
 }
+
+describe("publishModelCatalog", () => {
+  test("#given providers V1's cache remembers and V2 lacks #then they are dropped", async () => {
+    await publishModelCatalog([
+      { id: "anthropic", models: { "claude-opus-5-5": { id: "claude-opus-5-5" } } },
+      ...FREE_CATALOG,
+    ])
+
+    await publishModelCatalog(FREE_CATALOG)
+
+    expect(readConnectedProvidersCache()).toEqual(["opencode"])
+    expect(Object.keys(readProviderModelsCache()?.models ?? {})).toEqual(["opencode"])
+  })
+})
 
 describe("computeV1Config", () => {
   test("#given the default config #then V1's agents come back under their config keys", async () => {
@@ -59,13 +86,17 @@ describe("computeV1Config", () => {
     expect(withGpt.agents.get("hephaestus")).toMatchObject({ model: "openai/gpt-6-sol" })
   })
 
-  test("#given project overrides in .omo/omo.jsonc #then models, prompt additions and disable flags follow them", async () => {
+  test("#given user and project configs #then the project overrides the user, and both override defaults", async () => {
     await publishModelCatalog(GPT_CATALOG)
     write(
-      ".omo/omo.jsonc",
+      "home/.omo/omo.jsonc",
+      JSON.stringify({ agents: { oracle: { model: "openai/gpt-6-sol" }, metis: { model: "openai/gpt-6-sol" } } }),
+    )
+    write(
+      "work/.omo/omo.jsonc",
       JSON.stringify({
         agents: {
-          oracle: { model: "openai/gpt-5.6-sol" },
+          oracle: { model: "opencode/big-pickle" },
           sisyphus: { prompt_append: "OMO-V2-PROMPT-APPEND" },
           librarian: { disable: true },
         },
@@ -74,7 +105,8 @@ describe("computeV1Config", () => {
 
     const result = await computeV1Config({ directory: project, model: "opencode/big-pickle" })
 
-    expect(result.agents.get("oracle")).toMatchObject({ model: "openai/gpt-5.6-sol" })
+    expect(result.agents.get("oracle")).toMatchObject({ model: "opencode/big-pickle" })
+    expect(result.agents.get("metis")).toMatchObject({ model: "openai/gpt-6-sol" })
     expect(String(result.agents.get("sisyphus")?.prompt)).toContain("OMO-V2-PROMPT-APPEND")
     expect(result.agents.get("librarian")).toMatchObject({ disable: true })
     expect(result.defaultAgent).toBe("sisyphus")
@@ -82,7 +114,10 @@ describe("computeV1Config", () => {
 
   test("#given a Claude Code agent in the project #then it is returned as an agent omo does not own", async () => {
     await publishModelCatalog(FREE_CATALOG)
-    write(".claude/agents/reviewer.md", "---\nname: reviewer\ndescription: Reviews changes\n---\nReview the diff.\n")
+    write(
+      "work/.claude/agents/reviewer.md",
+      "---\nname: reviewer\ndescription: Reviews changes\n---\nReview the diff.\n",
+    )
 
     const result = await computeV1Config({ directory: project, model: "opencode/big-pickle" })
 

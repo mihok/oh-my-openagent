@@ -31,11 +31,15 @@ function agentRegistry(state: AgentState): Map<string, Record<string, unknown>> 
 // The V2 agents oh-my-openagent registers for a project with every V1 agent available: a catalog with the GPT models
 // Hephaestus needs and a Claude Code agent in the project. Real-host evidence: `bun run qa:opencode-v2:agents`.
 let project: string
+let previousHome: string | undefined
 let registered: Map<string, Record<string, unknown>>
 let v1Agents: Map<string, Record<string, unknown>>
 
 beforeAll(async () => {
   project = mkdtempSync(join(tmpdir(), "omo-v2-parity-"))
+  // Other test files share this process's home and may leave a user config in it.
+  previousHome = process.env.HOME
+  process.env.HOME = join(project, ".test-home")
   mkdirSync(join(project, ".claude", "agents"), { recursive: true })
   writeFileSync(
     join(project, ".claude", "agents", "reviewer.md"),
@@ -56,6 +60,7 @@ beforeAll(async () => {
 })
 
 afterAll(() => {
+  process.env.HOME = previousHome
   rmSync(project, { recursive: true, force: true })
   _resetMemCacheForTesting()
 })
