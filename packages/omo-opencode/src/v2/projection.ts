@@ -10,7 +10,9 @@ import {
   type V1ConfigResult,
 } from "./compat/v1-config"
 import { applyProviderState } from "./providers"
+import type { BackgroundSettings } from "./managers/background/limits"
 import { applyToolState, type OmoTool, type ToolSelection } from "./tools"
+import type { CallOmoAgentSettings } from "./tools/call-omo-agent"
 
 type Cleanup = () => Promise<void>
 
@@ -19,7 +21,11 @@ export type ProjectionState = {
   agents: AgentState
   providers: readonly ProviderDefinition[]
   tools: ToolSelection
+  delegation: DelegationSettings
 }
+
+/** The config the delegation tools and the background manager read. */
+export type DelegationSettings = CallOmoAgentSettings & { background: BackgroundSettings }
 
 type CatalogModel = {
   id: string
@@ -76,6 +82,12 @@ export function projectV1Config(v1: V1ConfigResult): ProjectionState {
     tools: {
       disabled: v1.pluginConfig.disabled_tools ?? [],
       ...(v1.pluginConfig.experimental?.max_tools ? { maxTools: v1.pluginConfig.experimental.max_tools } : {}),
+    },
+    delegation: {
+      background: (v1.pluginConfig.background_task ?? {}) as BackgroundSettings,
+      agents: (v1.pluginConfig.agents ?? {}) as DelegationSettings["agents"],
+      categories: (v1.pluginConfig.categories ?? {}) as DelegationSettings["categories"],
+      disabledAgents: v1.pluginConfig.disabled_agents ?? [],
     },
   }
 }

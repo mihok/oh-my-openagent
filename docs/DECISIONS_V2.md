@@ -286,6 +286,16 @@ Rationale: maintainer decision. The downstream port should not report to upstrea
 
 Status: accepted.
 
+### D-030: delegated sessions — background linked, sync unlinked
+
+Decision (maintainer, slice 3b): a background task (`task` or `call_omo_agent` with `run_in_background`) runs in a child session created with `parentID`, and OpenCode 2's own `<background-result kind="subagent">` message, which carries the child's last reply and wakes the parent each time a child finishes, replaces V1's `<system-reminder>` notices and their batching. oh-my-openagent sends no parent notices of its own. A sync child is created without `parentID`, so the parent does not get its result a second time; oh-my-openagent records the parent in the session's metadata under `oh-my-openagent.parentSessionID`, and the spawn-depth walk follows that link as well as OpenCode's.
+
+The V2 background manager (`v2/managers/background/`) keeps V1's `bg_` task ids, first-in-first-out concurrency pools (`defaultConcurrency`, `providerConcurrency`, `modelConcurrency`), spawn limits (`maxDepth`, `maxLiveDescendantsPerRoot`), and deletion of a finished child after `taskCleanupDelayMs`. It reads status from the child's `session.execution.*` events. Tool texts that named V1's notice now name `<background-result>`, and `background_output` also accepts the child's session id, which OpenCode's notice carries. Cancelling interrupts the child; OpenCode then tells the parent it was cancelled, where V1's `background_cancel` stayed silent. Without a configured model, `call_omo_agent` runs on the agent's own model, which the config projection resolved from V1's fallback chain; V1 sent the chain's first entry unchecked and relied on its fallback hook. The full-session view of `background_output` uses message ids, which V1 read from a field OpenCode 1 does not have.
+
+Rationale: OpenCode 2 reports every linked child to its parent and offers no opt-out, so linking a background child and sending V1's notice as well would deliver every result twice. The maintainer kept OpenCode 2's session tree and native notices for background work over V1's notice wording and wake batching.
+
+Status: accepted. Implemented in slice 3b-1 with `call_omo_agent`, `background_output`, and `background_cancel`; `task` follows in 3b-2.
+
 ### D-023: OpenCode releases come first
 
 Decision: when OpenCode publishes a new release, updating to it is the next piece of V2 work and preempts slice work. The update is one PR that:
@@ -347,7 +357,7 @@ Rows per slice (241 total; the two agent/model guard hooks moved from agents to 
 |---|---|---|
 | agents | 12 | 11 built-in agents, the Claude Code agent loader (all passing in slice 1) |
 | config | 19 | the `config` hook point, 17 config keys, the OpenGateway provider (17 passing in slice 2; `default_run_agent` and `telemetry` out of scope) |
-| delegation | 19 | tool registration, 8 delegation and session tools, 6 hooks, background agents, 3 config keys (tool registration and the 4 session tools passing in slice 3a) |
+| delegation | 19 | tool registration, 8 delegation and session tools, 6 hooks, background agents, 3 config keys (tool registration and the 4 session tools passing in slice 3a; `call_omo_agent`, `background_output`, `background_cancel` in slice 3b-1) |
 | context | 22 | 5 chat/context hook points, 13 injector, detector, and agent/model guard hooks, 3 context features, 1 config key |
 | tools | 31 | 3 tool hook points, 7 tools, 18 tool guard and recovery hooks, tool metadata, 2 config keys |
 | commands-mcp-skills | 65 | command interception, 2 hooks, 7 commands, 4 MCP servers, 20 shared and 14 built-in skills, 8 loaders, 9 config keys |
@@ -372,6 +382,8 @@ Behavior observed on the real 2.4.2 host that the docs do not state, recorded so
 - A plugin tool is a Code Mode tool unless it sets `options.codemode: false`. A model that calls a Code Mode tool directly gets it run through `execute` with a `<tool-repair>` note prepended to the result.
 - A tool's `input` may be a zod schema (Standard Schema); the host derives the JSON Schema the model receives, descriptions included.
 - `ctx.session.context` returns a session's whole history, compaction markers and `idle` entries included, not only the window after the last compaction. User, synthetic, and assistant entries are the conversation; `list({ parentID: null })` returns top-level sessions, newest first by last update, paged with `cursor.next`. `list({ search })` matched nothing in a fresh session. OpenCode 2 has no todo API, so the session tools read only the Claude Code todo files V1 falls back to; the continuation slice must add oh-my-openagent's own todos (D-012) to `session_read` and `session_info` when it defines them.
+- A child session created with `parentID` reports to its parent when it finishes: OpenCode admits a synthetic `<background-result kind="subagent" sessionID=… state=completed|error|cancelled|running description=…>` message (the child's last reply, or `Subagent cancelled` / the error) with `metadata.source = "subagent"`, and wakes the parent unless it has a staged revert. This applies to children a plugin creates and to a child a tool call is still waiting on, whose result then reaches the parent twice. Only automation sessions (`ses_aut_…`) are exempt. `parentID` cannot be changed after creation.
+- Plugins receive `session.execution.started`, `.succeeded`, `.failed`, and `.interrupted` events with `data.sessionID`. `ctx.session.interrupt` stops a running session (`{ interrupted: true }`) and `ctx.session.wait` returns once it is idle. Session `metadata` is a JSON record that children inherit unless their creator supplies one; `create` also takes `permissions`, `agent`, `model`, and `title`.
 - A configured plugin path must be a directory; its `index.ts` (or built `index.js`) is the entry. `GET /api/tool` answers `null`.
 - Real-host checks run full model turns against a local OpenAI-compatible mock (`script/qa/opencode-v2-mock-model.ts`), added by the QA-only plugin `script/qa/fixtures/mock-model-plugin`, so no request leaves the machine.
 - V1's own startup migration drops some legacy keys (for example `disabled_agents`) and keeps an existing `.omo/omo.jsonc` unchanged when both exist; the host runs it unchanged.

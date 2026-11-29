@@ -67,7 +67,8 @@ const AGENTS = rows(
 
 // Tools V1 registers with every optional feature enabled.
 const TOOLS = {
-  ...rows("delegation", ["task", "call_omo_agent", "background_output", "background_cancel"]),
+  ...rows("delegation", ["task"]),
+  ...rows("delegation", ["call_omo_agent", "background_output", "background_cancel"], "passing"),
   ...rows("delegation", ["session_info", "session_list", "session_read", "session_search"], "passing"),
   ...rows("tools", ["glob", "grep", "edit", "look_at", "interactive_bash", "skill", "skill_mcp"]),
   ...rows("continuation", [

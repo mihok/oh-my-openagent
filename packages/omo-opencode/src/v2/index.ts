@@ -3,7 +3,10 @@ import type { Rpc } from "@opencode/plugin"
 import { createHash } from "node:crypto"
 import { z } from "zod"
 import type { AgentState } from "./agents"
-import { registerProjection } from "./projection"
+import { BackgroundManager } from "./managers/background/manager"
+import { registerProjection, type DelegationSettings, type ProjectionRegistration } from "./projection"
+import { createBackgroundTools } from "./tools/background"
+import { createCallOmoAgent } from "./tools/call-omo-agent"
 import { createSessionTools } from "./tools/session"
 
 export const PLUGIN_ID = "oh-my-openagent"
@@ -88,10 +91,26 @@ export default Plugin.define({
   async setup(context): Promise<Cleanup> {
     const cleanups: Cleanup[] = []
     let agentState: (() => AgentState) | undefined
+    let projection: ProjectionRegistration | undefined
+    const delegation = (): DelegationSettings =>
+      projection?.state().delegation ?? { background: {}, agents: {}, categories: {}, disabledAgents: [] }
+    const background = new BackgroundManager({
+      session: context.session,
+      events: context.event,
+      settings: () => delegation().background,
+    })
+    background.start()
+    cleanups.push(() => background.dispose())
+    const tools = [
+      ...createSessionTools(context),
+      ...createBackgroundTools(context, background),
+      createCallOmoAgent(context, background, delegation),
+    ]
     try {
-      const projection = await registerProjection(context, undefined, createSessionTools(context))
-      agentState = () => projection.state().agents
-      cleanups.push(projection.dispose)
+      projection = await registerProjection(context, undefined, tools)
+      const registered = projection
+      agentState = () => registered.state().agents
+      cleanups.push(registered.dispose)
     } catch (error) {
       console.error("[oh-my-openagent/v2] config projection failed", error)
     }

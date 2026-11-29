@@ -18,6 +18,15 @@ import {
   formatSessionMessages as v1FormatSessionMessages,
 } from "../tools/session-manager/session-formatter"
 import { applyToolState } from "./tools"
+import {
+  ALLOWED_AGENTS as V1_ALLOWED_AGENTS,
+  CALL_OMO_AGENT_DESCRIPTION as V1_CALL_OMO_AGENT_DESCRIPTION,
+} from "../tools/call-omo-agent/constants"
+import { formatTaskStatus as v1FormatTaskStatus } from "../tools/background-task/task-status-format"
+import { fakeHost, settle, toolContext as backgroundToolContext } from "./managers/background/fake-host.test-helpers"
+import { BackgroundManager } from "./managers/background/manager"
+import { createBackgroundTools } from "./tools/background"
+import { createCallOmoAgent } from "./tools/call-omo-agent"
 import { createSessionTools } from "./tools/session"
 import { assistant, fakeSessions, toolContext, user } from "./tools/session/fake-sessions.test-helpers"
 
@@ -166,6 +175,31 @@ const parityMessages = [
   },
 ]
 
+// Background tasks over a fake OpenCode 2 session domain that behaves as the host does in
+// `bun run qa:opencode-v2:background` (the real-host evidence).
+async function withBackground<T>(
+  run: (setup: { host: ReturnType<typeof fakeHost>; manager: BackgroundManager }) => Promise<T>,
+): Promise<T> {
+  const host = fakeHost()
+  host.add({ id: "ses_parent" })
+  const manager = new BackgroundManager({
+    session: host.session,
+    events: host.events,
+    settings: () => ({ defaultConcurrency: 1 }),
+    log: () => {},
+  })
+  manager.start()
+  try {
+    return await run({ host, manager })
+  } finally {
+    await manager.dispose()
+  }
+}
+const runTool = async (
+  tool: { execute: (input: never, context: never) => Promise<{ content?: unknown }> } | undefined,
+  input: unknown,
+) => String((await tool?.execute(input as never, backgroundToolContext() as never))?.content)
+
 const PROOFS: Record<string, () => void | Promise<void>> = {
   ...Object.fromEntries(Object.keys(INVENTORY.agents).map((id) => [`agents: ${id}`, agentRow(id)])),
   "features: claude-code-agent-loader": () => {
@@ -268,6 +302,61 @@ const PROOFS: Record<string, () => void | Promise<void>> = {
       "|------------|----------|------------|------------|--------|",
       "| ses_parity | 2        | 2026-11-20 | 2026-11-20 | oracle |",
     ]),
+  "tools: call_omo_agent": () =>
+    withBackground(async ({ host, manager }) => {
+      const tool = createCallOmoAgent({ session: host.session }, manager, () => ({
+        agents: {},
+        categories: {},
+        disabledAgents: [],
+      }))
+      expect(tool.description).toBe(
+        V1_CALL_OMO_AGENT_DESCRIPTION.replace(
+          "{agents}",
+          V1_ALLOWED_AGENTS.map((name) => `- ${name}: Specialized agent for ${name} tasks`).join("\n"),
+        ),
+      )
+      const running = runTool(tool, {
+        description: "d",
+        prompt: "p",
+        subagent_type: "explore",
+        run_in_background: false,
+      })
+      await settle(() => (host.created()[0]?.prompts.length ?? 0) === 1)
+      const child = host.created()[0]?.id as string
+      host.reply(child, "explored")
+      expect(await running).toBe(`explored\n\n<task_metadata>\nsession_id: ${child}\n</task_metadata>`)
+    }),
+  "tools: background_output": () =>
+    withBackground(async ({ host, manager }) => {
+      const task = await manager.launch({
+        description: "d",
+        prompt: "p",
+        agent: "explore",
+        parentSessionId: "ses_parent",
+      })
+      await settle(() => manager.getTask(task.id)?.status === "running")
+      const output = createBackgroundTools({ session: host.session }, manager).find(
+        (tool) => tool.name === "background_output",
+      )
+      expect(await runTool(output, { task_id: task.id })).toBe(v1FormatTaskStatus(manager.getTask(task.id) as never))
+    }),
+  "tools: background_cancel": () =>
+    withBackground(async ({ host, manager }) => {
+      const task = await manager.launch({
+        description: "d",
+        prompt: "p",
+        agent: "explore",
+        parentSessionId: "ses_parent",
+      })
+      await settle(() => manager.getTask(task.id)?.status === "running")
+      const cancel = createBackgroundTools({ session: host.session }, manager).find(
+        (tool) => tool.name === "background_cancel",
+      )
+      expect(await runTool(cancel, { taskId: task.id })).toBe(
+        `Task cancelled successfully\n\nTask ID: ${task.id}\nDescription: d\nSession ID: ${manager.getTask(task.id)?.sessionId}\nStatus: cancelled`,
+      )
+      expect(host.interrupted).toHaveLength(1)
+    }),
   "config keys: sisyphus_agent": () => {
     expect(configuredIds()).not.toContain("prometheus")
     expect(configuredIds()).toContain("OpenCode-Builder")

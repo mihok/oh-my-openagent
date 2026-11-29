@@ -3,6 +3,8 @@
 // - a user message containing `[[tool:NAME {json}]]` gets a call to tool NAME with that input;
 // - a turn whose last message is a tool result gets `MOCK-DONE: <first 200 chars of the result>`;
 // - anything else gets `MOCK-REPLY: <first 80 chars of the last user text>`.
+// A last user message containing `[[delay:MS]]` (outside a tool directive) holds the reply for MS milliseconds, so a
+// turn stays running.
 // Every request body is kept, so a check can assert what the model was sent.
 
 type ChatMessage = { role: string; content?: unknown; tool_calls?: unknown }
@@ -16,6 +18,7 @@ export type MockModel = {
 }
 
 const TOOL_DIRECTIVE = /\[\[tool:([\w.-]+)\s+(\{[\s\S]*?\})\]\]/
+const DELAY_DIRECTIVE = /\[\[delay:(\d+)\]\]/
 
 function text(content: unknown): string {
   if (typeof content === "string") return content
@@ -101,6 +104,9 @@ export function startMockModel(): MockModel {
       }
       const body = (await request.json()) as ChatRequest
       requests.push(body)
+      const last = body.messages?.at(-1)
+      const delay = last?.role === "user" ? DELAY_DIRECTIVE.exec(text(last.content).replace(TOOL_DIRECTIVE, "")) : null
+      if (delay) await Bun.sleep(Number(delay[1]))
       const reply = scriptedReply(body.messages ?? [])
       const model = body.model ?? "mock-1"
       return body.stream === false ? whole(model, reply) : streamed(model, reply)

@@ -49,6 +49,14 @@ const RAW_PROMPT_ALLOWLIST = new Map<string, string>([
     "binds SDK Session.promptAsync into a narrow facade consumed only by gate-routed unstable-agent-babysitter dispatch; performs no direct dispatch itself",
   ],
   [
+    path.join(SOURCE_ROOT, "v2", "managers", "background", "manager.ts"),
+    "OpenCode 2 host: prompts the delegated child session it just created through OpenCode 2's ctx.session domain; the shared gate guards OpenCode 1's promptAsync into a main session and is not part of the V2 host (docs/DECISIONS_V2.md D-002, D-030)",
+  ],
+  [
+    path.join(SOURCE_ROOT, "v2", "tools", "call-omo-agent", "index.ts"),
+    "OpenCode 2 host: prompts the explore/librarian child session call_omo_agent created or was given through OpenCode 2's ctx.session domain; the shared gate guards OpenCode 1's promptAsync into a main session and is not part of the V2 host (docs/DECISIONS_V2.md D-002, D-030)",
+  ],
+  [
     path.join(WORKSPACE_ROOT, "packages", "senpi-task", "src", "runners", "in-process", "child-handle.ts"),
     "drives a senpi CHILD AgentSession.prompt for spawned subagent turns; senpi-task cannot reach OpenCode session APIs (opencode-coupling audit) so the main-session injection invariant does not apply",
   ],
