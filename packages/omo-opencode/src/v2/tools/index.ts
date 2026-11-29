@@ -7,6 +7,8 @@ export type OmoTool = Info
 export type ToolSelection = {
   disabled: readonly string[]
   maxTools?: number
+  /** Changes when a tool's description must be rebuilt, such as `task`'s list of categories. */
+  revision?: string
 }
 
 // The order V1 drops tools in when `experimental.max_tools` caps them; tools not listed go after these, by name.

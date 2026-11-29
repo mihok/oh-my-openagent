@@ -27,6 +27,10 @@ import { fakeHost, settle, toolContext as backgroundToolContext } from "./manage
 import { BackgroundManager } from "./managers/background/manager"
 import { createBackgroundTools } from "./tools/background"
 import { createCallOmoAgent } from "./tools/call-omo-agent"
+import { createDelegateTaskPresentation } from "../tools/delegate-task/tool-description"
+import { resolveCategoryExecution as v1ResolveCategory } from "../tools/delegate-task/category-resolver"
+import { resolveCategoryExecution } from "./delegation/categories/resolve"
+import { createTaskPresentation } from "./tools/task/description"
 import { createSessionTools } from "./tools/session"
 import { assistant, fakeSessions, toolContext, user } from "./tools/session/fake-sessions.test-helpers"
 
@@ -357,6 +361,34 @@ const PROOFS: Record<string, () => void | Promise<void>> = {
       )
       expect(host.interrupted).toHaveLength(1)
     }),
+  // `task` describes itself and resolves categories exactly as V1; its runs are proven on the real host by
+  // `bun run qa:opencode-v2:task` and in tools/task/index.test.ts.
+  "tools: task": () => {
+    const userCategories = { research: { model: "opencode/big-pickle", description: "Look things up" } }
+    expect(createTaskPresentation(userCategories).description).toBe(
+      createDelegateTaskPresentation({ userCategories } as never).description,
+    )
+  },
+  "config keys: categories": async () => {
+    const categories = { research: { model: "opencode/big-pickle", prompt_append: "Cite sources." } }
+    const v1 = await v1ResolveCategory(
+      { category: "research", prompt: "p", description: "d", load_skills: [], run_in_background: false } as never,
+      { client: {}, userCategories: categories } as never,
+      undefined,
+      "opencode/big-pickle",
+    )
+    const v2 = resolveCategoryExecution({
+      category: "research",
+      categories,
+      catalog: {
+        available: new Set(["opencode/big-pickle"]),
+        variants: () => undefined,
+        systemDefaultModel: "opencode/big-pickle",
+      },
+    })
+    expect(JSON.parse(JSON.stringify(v2))).toEqual(JSON.parse(JSON.stringify(v1)))
+    expect(v2.categoryPromptAppend).toBe("Cite sources.")
+  },
   "config keys: sisyphus_agent": () => {
     expect(configuredIds()).not.toContain("prometheus")
     expect(configuredIds()).toContain("OpenCode-Builder")

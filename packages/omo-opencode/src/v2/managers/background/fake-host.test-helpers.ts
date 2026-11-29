@@ -57,6 +57,22 @@ export function fakeHost(options: { failPrompt?: string; failInterrupt?: boolean
     waiters.delete(sessionID)
   }
 
+  // Ends a session's turn on a model error, as the host does when the provider fails.
+  const fail = (sessionID: string, error: Record<string, unknown>) => {
+    const session = sessions.get(sessionID)
+    if (!session) throw new Error(`no session ${sessionID}`)
+    session.entries.push({
+      id: `msg_${++counter}`,
+      type: "assistant",
+      error,
+      content: [],
+      time: { created: Date.now() },
+    })
+    emit("session.execution.failed", sessionID)
+    for (const resolve of waiters.get(sessionID) ?? []) resolve()
+    waiters.delete(sessionID)
+  }
+
   const session = {
     create: async (input: Record<string, unknown>) => {
       if (options.failCreate) throw new Error(options.failCreate)
@@ -134,6 +150,7 @@ export function fakeHost(options: { failPrompt?: string; failInterrupt?: boolean
     sessions,
     add,
     reply,
+    fail,
     emit,
     interrupted,
     removed,

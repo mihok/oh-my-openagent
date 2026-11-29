@@ -729,8 +729,9 @@
     "packages/omo-opencode/src/tools/background-task/with-sdk-call-timeout.ts": ["DEFAULT_BACKGROUND_OUTPUT_FETCH_TIMEOUT_MS", "BackgroundOutputFetchTimeoutError"],
     // pre-existing at origin dev 4686e425b5: unused export(s) BUILTIN_CATEGORY_REQUIRES_MODEL
     "packages/omo-opencode/src/tools/delegate-task/builtin-categories.ts": ["BUILTIN_CATEGORY_REQUIRES_MODEL"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) BUILTIN_CATEGORY_REQUIRES_MODEL, PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS, PLAN_AGENT_SYSTEM_PREPEND_STATIC_AFTER_SKILLS, buildPlanAgentSkillsSection, PLAN_DELIVERABLE_TAG
-    "packages/omo-opencode/src/tools/delegate-task/constants.ts": ["BUILTIN_CATEGORY_REQUIRES_MODEL", "PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS", "PLAN_AGENT_SYSTEM_PREPEND_STATIC_AFTER_SKILLS", "buildPlanAgentSkillsSection", "PLAN_DELIVERABLE_TAG"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) BUILTIN_CATEGORY_REQUIRES_MODEL, buildPlanAgentSkillsSection, PLAN_DELIVERABLE_TAG
+    // (the V2 plan preamble's parity test now reads PLAN_AGENT_SYSTEM_PREPEND_STATIC_BEFORE_SKILLS/_AFTER_SKILLS)
+    "packages/omo-opencode/src/tools/delegate-task/constants.ts": ["BUILTIN_CATEGORY_REQUIRES_MODEL", "buildPlanAgentSkillsSection", "PLAN_DELIVERABLE_TAG"],
     // pre-existing at origin dev 4686e425b5: unused export(s) resolveCategoryConfig, buildSystemContent, buildTaskPrompt
     "packages/omo-opencode/src/tools/delegate-task/index.ts": ["resolveCategoryConfig", "buildSystemContent", "buildTaskPrompt"],
     // pre-existing at origin dev 4686e425b5: unused export(s) isTaskCallableAgentMode

@@ -67,7 +67,7 @@ const AGENTS = rows(
 
 // Tools V1 registers with every optional feature enabled.
 const TOOLS = {
-  ...rows("delegation", ["task"]),
+  ...rows("delegation", ["task"], "passing"),
   ...rows("delegation", ["call_omo_agent", "background_output", "background_cancel"], "passing"),
   ...rows("delegation", ["session_info", "session_list", "session_read", "session_search"], "passing"),
   ...rows("tools", ["glob", "grep", "edit", "look_at", "interactive_bash", "skill", "skill_mcp"]),
@@ -287,7 +287,8 @@ const CONFIG_KEYS = {
     "out-of-scope",
     "V1's plugin telemetry (usage reports to upstream's PostHog) is left behind by maintainer decision (D-029).",
   ),
-  ...rows("delegation", ["babysitting", "background_task", "categories"]),
+  ...rows("delegation", ["babysitting", "background_task"]),
+  ...rows("delegation", ["categories"], "passing"),
   ...rows("context", ["keyword_detector"]),
   ...rows("tools", ["comment_checker", "hashline_edit"]),
   ...rows("commands-mcp-skills", [

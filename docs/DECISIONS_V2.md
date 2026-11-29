@@ -308,7 +308,12 @@ Decision (maintainer, slice 3b-2):
 
 Rationale: maintainer decisions on V1 behavior that was inconsistent or overrode the user's own configuration.
 
-Status: accepted. Category resolution in slice 3b-2a; the `task` tool follows.
+Status: accepted. Category resolution in slice 3b-2a; the `task` tool in slice 3b-2.
+
+Implementation notes (slice 3b-2):
+- `task` runs a category on the `sisyphus-junior` agent and a `subagent_type` on the served agent it matches by id or display name; outputs name a subagent by its id, which is V1's OpenCode 1 agent name. A sync child is unlinked (D-030) and gets V1's tool restrictions as session deny rules (`question`, `task` and `subagent` unless plan-family, the agent's own restrictions, and a category's denied tools). V1's `team_*` denylist joins when the team tools exist. A sync run retries on the next fallback model V2's catalog serves after a retryable model error, in a new child; background tasks gain fallback retry with the background manager's.
+- `load_skills` resolves against `@oh-my-opencode/skills-loader-core`'s discovered and built-in skills, then OpenCode's own (`ctx.skill.list()`). Skills from config sources join when the skills slice ports V1's skill context, and `task` must then resolve against it.
+- The sync wait is V1's inactivity window (`background_task.syncPollTimeoutMs`, 30 minutes by default), restarted whenever the child session updates. A sync `task_id` continuation of a linked background child also gets OpenCode's report in the parent.
 
 ### D-023: OpenCode releases come first
 
@@ -371,7 +376,7 @@ Rows per slice (241 total; the two agent/model guard hooks moved from agents to 
 |---|---|---|
 | agents | 12 | 11 built-in agents, the Claude Code agent loader (all passing in slice 1) |
 | config | 19 | the `config` hook point, 17 config keys, the OpenGateway provider (17 passing in slice 2; `default_run_agent` and `telemetry` out of scope) |
-| delegation | 19 | tool registration, 8 delegation and session tools, 6 hooks, background agents, 3 config keys (tool registration and the 4 session tools passing in slice 3a; `call_omo_agent`, `background_output`, `background_cancel` in slice 3b-1) |
+| delegation | 19 | tool registration, 8 delegation and session tools, 6 hooks, background agents, 3 config keys (tool registration and the 4 session tools passing in slice 3a; `call_omo_agent`, `background_output`, `background_cancel` in slice 3b-1; `task` and the `categories` key in slice 3b-2) |
 | context | 22 | 5 chat/context hook points, 13 injector, detector, and agent/model guard hooks, 3 context features, 1 config key |
 | tools | 31 | 3 tool hook points, 7 tools, 18 tool guard and recovery hooks, tool metadata, 2 config keys |
 | commands-mcp-skills | 65 | command interception, 2 hooks, 7 commands, 4 MCP servers, 20 shared and 14 built-in skills, 8 loaders, 9 config keys |
@@ -399,6 +404,7 @@ Behavior observed on the real 2.4.2 host that the docs do not state, recorded so
 - A child session created with `parentID` reports to its parent when it finishes: OpenCode admits a synthetic `<background-result kind="subagent" sessionID=… state=completed|error|cancelled|running description=…>` message (the child's last reply, or `Subagent cancelled` / the error) with `metadata.source = "subagent"`, and wakes the parent unless it has a staged revert. This applies to children a plugin creates and to a child a tool call is still waiting on, whose result then reaches the parent twice. Only automation sessions (`ses_aut_…`) are exempt. `parentID` cannot be changed after creation.
 - Plugins receive `session.execution.started`, `.succeeded`, `.failed`, and `.interrupted` events with `data.sessionID`. `ctx.session.interrupt` stops a running session (`{ interrupted: true }`) and `ctx.session.wait` returns once it is idle. Session `metadata` is a JSON record that children inherit unless their creator supplies one; `create` also takes `permissions`, `agent`, `model`, and `title`.
 - `ctx.session.hook("context")` can push `{ type: "text", text }` onto `input.system`; the text is appended to the end of the system prompt on every request of that session, including each step after a tool call. `ctx.session.instructions.entry.put` renders a value as `<context key="…">…</context>` in the system prompt and later changes as "supersedes the previous value" notes (at most 256 KiB per value).
+- A plugin tool is listed to an agent only when the agent's permissions allow it: V1's config denies `task` to every agent except those it allows (D-027), so `build` is not offered `task` or `subagent`.
 - A configured plugin path must be a directory; its `index.ts` (or built `index.js`) is the entry. `GET /api/tool` answers `null`.
 - Real-host checks run full model turns against a local OpenAI-compatible mock (`script/qa/opencode-v2-mock-model.ts`), added by the QA-only plugin `script/qa/fixtures/mock-model-plugin`, so no request leaves the machine.
 - V1's own startup migration drops some legacy keys (for example `disabled_agents`) and keeps an existing `.omo/omo.jsonc` unchanged when both exist; the host runs it unchanged.

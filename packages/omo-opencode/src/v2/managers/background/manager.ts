@@ -46,7 +46,16 @@ export type LaunchInput = {
   category?: string
   /** Session rules on top of the agent's, such as V1's denial of `question` in delegated sessions. */
   permissions?: readonly PermissionRule[]
+  /**
+   * False for a task whose caller waits for it, such as `task`'s monitored run of an unstable model: its child is not
+   * linked to the parent, so OpenCode does not report the result a second time (D-030). Defaults to true.
+   */
+  linked?: boolean
+  /** Called with the child session before the prompt is sent. */
+  onSessionCreated?: (sessionID: string) => void | Promise<void>
 }
+
+export type ResumeInput = { sessionId: string; prompt: string; parentSessionId: string }
 
 export type SpawnReservation = SpawnContext & { commit: () => void; rollback: () => void; release: () => void }
 
@@ -101,6 +110,7 @@ export class BackgroundManager {
   private readonly removals = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly cancelling = new Set<string>()
   private readonly permissions = new Map<string, readonly PermissionRule[]>()
+  private readonly launches = new Map<string, Pick<LaunchInput, "linked" | "onSessionCreated">>()
   private readonly pools: ConcurrencyPools
   private readonly controller = new AbortController()
   private subscription: Promise<void> | undefined
@@ -214,12 +224,56 @@ export class BackgroundManager {
     this.tasks.set(task.id, task)
     this.reservations.set(task.id, reservation)
     if (input.permissions && input.permissions.length > 0) this.permissions.set(task.id, input.permissions)
+    this.launches.set(task.id, { linked: input.linked, onSessionCreated: input.onSessionCreated })
     const raw = this.rawKey(task)
     const queue = this.queues.get(raw) ?? []
     queue.push(task.id)
     this.queues.set(raw, queue)
     reservation.commit()
     void this.process(raw)
+    return { ...task }
+  }
+
+  /**
+   * Continues a finished task's session with a new prompt, as V1's `task_id` in the background does: the task waits for
+   * a slot in its pool again and runs under the new parent. A running task or an unknown session is refused with V1's
+   * message.
+   */
+  async resume(input: ResumeInput): Promise<BackgroundTask> {
+    const task = this.getTaskBySession(input.sessionId)
+    if (task === undefined) throw new Error(`Task not found for session: ${input.sessionId}`)
+    if (!task.sessionId) throw new Error(`Task has no sessionID: ${task.id}`)
+    if (task.status === "running") {
+      throw new Error(
+        `Task ${task.id} is currently running and cannot accept a continuation prompt. Wait for it to complete before resuming it with task_id.`,
+      )
+    }
+    if (task.status === "pending") {
+      throw new Error(
+        `Task ${task.id} already has a continuation queued for admission and cannot accept another one. Wait for it to start and complete before resuming it with task_id.`,
+      )
+    }
+    const removal = this.removals.get(task.id)
+    if (removal) clearTimeout(removal)
+    this.removals.delete(task.id)
+    task.status = "pending"
+    task.parentSessionId = input.parentSessionId
+    task.prompt = input.prompt
+    delete task.error
+    delete task.completedAt
+    const raw = this.rawKey(task)
+    await this.pools.acquire(raw, task.id)
+    task.status = "running"
+    task.startedAt = new Date()
+    try {
+      await this.deps.session.prompt({
+        sessionID: task.sessionId,
+        text: input.prompt,
+        metadata: { [SESSION_METADATA_KEY]: { internal: true, backgroundTaskID: task.id } },
+      } as never)
+    } catch (error) {
+      this.finish(task, "interrupt", agentNotFound(messageOf(error), task.agent), true)
+    }
     return { ...task }
   }
 
@@ -302,8 +356,15 @@ export class BackgroundManager {
   }
 
   private async startTask(task: BackgroundTask, permissions: readonly PermissionRule[]): Promise<void> {
+    const launch = this.launches.get(task.id)
+    const linked = launch?.linked !== false
+    const parent = linked
+      ? undefined
+      : ((await this.deps.session.get({ sessionID: task.parentSessionId } as never).catch(() => undefined)) as
+          { location?: { directory?: string } } | undefined)
     const session = (await this.deps.session.create({
-      parentID: task.parentSessionId,
+      ...(linked ? { parentID: task.parentSessionId } : {}),
+      ...(parent?.location?.directory ? { location: { directory: parent.location.directory } } : {}),
       title: childSessionTitle(task.description, task.agent, task.category),
       agent: task.agent,
       ...(task.model ? { model: task.model } : {}),
@@ -321,6 +382,7 @@ export class BackgroundManager {
     task.startedAt = new Date()
     this.bySession.set(session.id, task.id)
     try {
+      await launch?.onSessionCreated?.(session.id)
       await this.deps.session.prompt({
         sessionID: session.id,
         text: task.prompt,
@@ -371,6 +433,7 @@ export class BackgroundManager {
     this.reservations.get(task.id)?.release()
     this.reservations.delete(task.id)
     this.permissions.delete(task.id)
+    this.launches.delete(task.id)
     this.scheduleRemoval(task)
   }
 
