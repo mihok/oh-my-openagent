@@ -92,6 +92,7 @@
     "script/omo-native-trust-mutations.ts",
     "script/opencode-v2-version-check.ts",
     "script/qa/opencode-v2-agents.ts",
+    "script/qa/opencode-v2-category-agents.ts",
     "script/qa/opencode-v2-config.ts",
     "script/qa/opencode-v2-background.ts",
     "script/qa/opencode-v2-session-tools.ts",

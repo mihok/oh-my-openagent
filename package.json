@@ -183,6 +183,7 @@
     "qa:rpc-relay-parity": "bun script/qa/rpc-relay-parity-live.ts",
     "qa:opencode-v2": "bun script/qa/opencode-v2-real-host.ts",
     "qa:opencode-v2:agents": "bun script/qa/opencode-v2-agents.ts",
+    "qa:opencode-v2:category-agents": "bun script/qa/opencode-v2-category-agents.ts",
     "qa:opencode-v2:config": "bun script/qa/opencode-v2-config.ts",
     "qa:opencode-v2:background": "bun script/qa/opencode-v2-background.ts",
     "qa:opencode-v2:session-tools": "bun script/qa/opencode-v2-session-tools.ts",

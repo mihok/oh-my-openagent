@@ -3,6 +3,7 @@
 // - a user message containing `[[tool:NAME {json}]]` gets a call to tool NAME with that input;
 // - a turn whose last message is a tool result gets `MOCK-DONE: <first 200 chars of the result>`;
 // - anything else gets `MOCK-REPLY: <first 80 chars of the last user text>`.
+// A request for the model `mock-flaky` always fails with HTTP 429, as a rate-limited provider does.
 // A last user message containing `[[delay:MS]]` (outside a tool directive) holds the reply for MS milliseconds, so a
 // turn stays running.
 // Every request body is kept, so a check can assert what the model was sent.
@@ -104,6 +105,18 @@ export function startMockModel(): MockModel {
       }
       const body = (await request.json()) as ChatRequest
       requests.push(body)
+      if (body.model === "mock-flaky") {
+        return Response.json(
+          {
+            error: {
+              message: "Rate limit exceeded for mock-flaky",
+              type: "rate_limit_error",
+              code: "rate_limit_exceeded",
+            },
+          },
+          { status: 429 },
+        )
+      }
       const last = body.messages?.at(-1)
       const delay = last?.role === "user" ? DELAY_DIRECTIVE.exec(text(last.content).replace(TOOL_DIRECTIVE, "")) : null
       if (delay) await Bun.sleep(Number(delay[1]))

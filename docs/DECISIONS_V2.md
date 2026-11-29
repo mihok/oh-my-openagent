@@ -329,6 +329,9 @@ Rationale: upstream does not port to OpenCode 2, and its prompts and tools are w
 
 Status: accepted. Supersedes D-030 and D-031 where they conflict; earlier slices keep working until each piece is replaced.
 
+Implementation:
+- Category subagents (`v2/agents/categories.ts`): once the model catalog is known, the config projection registers each enabled category the resolver can serve as an owned subagent named after the category. Its prompt is the `sisyphus-junior` agent's prompt followed by the category's prompt append for the resolved model; its model, variant, and sampling come from the category's resolution; its permissions are Sisyphus-Junior's plus denials of `question`, `task`, `subagent`, and the category's denied tools; its description is V1's category description with the category's guidance for callers. A category the catalog cannot serve (for example a gated lane without its model), a category whose name another agent has, and every category while `sisyphus-junior` is disabled are left out, with the reason logged.
+
 ### D-023: OpenCode releases come first
 
 Decision: when OpenCode publishes a new release, updating to it is the next piece of V2 work and preempts slice work. The update is one PR that:
@@ -419,6 +422,8 @@ Behavior observed on the real 2.4.2 host that the docs do not state, recorded so
 - Plugins receive `session.execution.started`, `.succeeded`, `.failed`, and `.interrupted` events with `data.sessionID`. `ctx.session.interrupt` stops a running session (`{ interrupted: true }`) and `ctx.session.wait` returns once it is idle. Session `metadata` is a JSON record that children inherit unless their creator supplies one; `create` also takes `permissions`, `agent`, `model`, and `title`.
 - `ctx.session.hook("context")` can push `{ type: "text", text }` onto `input.system`; the text is appended to the end of the system prompt on every request of that session, including each step after a tool call. `ctx.session.instructions.entry.put` renders a value as `<context key="…">…</context>` in the system prompt and later changes as "supersedes the previous value" notes (at most 256 KiB per value).
 - A plugin tool is listed to an agent only when the agent's permissions allow it: V1's config denies `task` to every agent except those it allows (D-027), so `build` is not offered `task` or `subagent`.
+- OpenCode's `subagent` tool lists the subagents the caller may use, with their descriptions, in its own description, and opens a new subagent's first prompt with "You are a subagent spawned by another session."
+- A plugin can hold a session's model call by awaiting in `session.hook("model.request")`; `session.hook("retry")` receives a provider error with a mutable `{ retry, delay }` decision; `ctx.session.switchModel` changes a session's model across providers, and a `synthetic` message with `resume: true` continues it; throwing in `tool.hook("execute.before")` refuses the call and returns the error to the model; the `context` hook may rewrite `messages`. The `prompt` hook does not see a child's report, and OpenCode wakes the parent after admitting one.
 - A configured plugin path must be a directory; its `index.ts` (or built `index.js`) is the entry. `GET /api/tool` answers `null`.
 - Real-host checks run full model turns against a local OpenAI-compatible mock (`script/qa/opencode-v2-mock-model.ts`), added by the QA-only plugin `script/qa/fixtures/mock-model-plugin`, so no request leaves the machine.
 - V1's own startup migration drops some legacy keys (for example `disabled_agents`) and keeps an existing `.omo/omo.jsonc` unchanged when both exist; the host runs it unchanged.
