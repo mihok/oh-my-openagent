@@ -184,6 +184,7 @@
     "qa:opencode-v2": "bun script/qa/opencode-v2-real-host.ts",
     "qa:opencode-v2:agents": "bun script/qa/opencode-v2-agents.ts",
     "qa:opencode-v2:config": "bun script/qa/opencode-v2-config.ts",
+    "qa:opencode-v2:background": "bun script/qa/opencode-v2-background.ts",
     "qa:opencode-v2:session-tools": "bun script/qa/opencode-v2-session-tools.ts",
     "check:opencode-v2-version": "bun script/opencode-v2-version-check.ts",
     "lint:ratchet:update": "bun script/lint-ratchet.ts --update",
