@@ -67,6 +67,8 @@
         "script/qa/desktop/linux/expect-sabotage.ts",
         "script/qa/desktop/windows.ts",
         "script/qa/desktop/windows/expect-sabotage.ts",
+        // the QA-only OpenCode 2 plugin the real-host checks load by path (script/qa/opencode-v2-session-tools.ts)
+        "script/qa/fixtures/mock-model-plugin/index.ts",
         "script/qa/omo-native-eval-smoke.mjs",
         "script/qa/omo-native-parity-smoke.mjs",
         "script/qa/python-kernel-warmup.mjs",
@@ -302,6 +304,8 @@
     "script/qa/desktop/macos/tcc.ts": ["tccDiagnostic"],
     // pre-existing at origin dev 4686e425b5: unused export(s) INVALID_STOP_CHORD
     "script/qa/desktop/windows/scenarios-guard.ts": ["INVALID_STOP_CHORD"],
+    // QA-only OpenCode 2 plugin: the host loads its default export (the plugin) by path
+    "script/qa/fixtures/mock-model-plugin/index.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DOCTOR_EXPECTED_ONLY, sectionKey, compareLines, BINARY_ONLY_REQUIRED_STEPS, memoryReceiptFailures
     "script/qa/omo-native-parity-compare.mjs": ["DOCTOR_EXPECTED_ONLY", "sectionKey", "compareLines", "BINARY_ONLY_REQUIRED_STEPS", "memoryReceiptFailures"],
     // pre-existing at origin dev 4686e425b5: unused export(s) GOVERNED_SURFACES

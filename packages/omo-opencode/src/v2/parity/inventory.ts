@@ -33,7 +33,7 @@ const rows = <Name extends string>(
 // V1 plugin hook points (the keys V1 returns to OpenCode 1).
 const HOOK_POINTS = {
   ...rows("config", ["config"], "passing"),
-  ...rows("delegation", ["tool"]),
+  ...rows("delegation", ["tool"], "passing"),
   ...rows("context", [
     "chat.message",
     "chat.params",
@@ -67,16 +67,8 @@ const AGENTS = rows(
 
 // Tools V1 registers with every optional feature enabled.
 const TOOLS = {
-  ...rows("delegation", [
-    "task",
-    "call_omo_agent",
-    "background_output",
-    "background_cancel",
-    "session_info",
-    "session_list",
-    "session_read",
-    "session_search",
-  ]),
+  ...rows("delegation", ["task", "call_omo_agent", "background_output", "background_cancel"]),
+  ...rows("delegation", ["session_info", "session_list", "session_read", "session_search"], "passing"),
   ...rows("tools", ["glob", "grep", "edit", "look_at", "interactive_bash", "skill", "skill_mcp"]),
   ...rows("continuation", [
     "task_create",

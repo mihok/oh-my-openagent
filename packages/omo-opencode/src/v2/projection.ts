@@ -10,6 +10,7 @@ import {
   type V1ConfigResult,
 } from "./compat/v1-config"
 import { applyProviderState } from "./providers"
+import { applyToolState, type OmoTool, type ToolSelection } from "./tools"
 
 type Cleanup = () => Promise<void>
 
@@ -17,6 +18,7 @@ type Cleanup = () => Promise<void>
 export type ProjectionState = {
   agents: AgentState
   providers: readonly ProviderDefinition[]
+  tools: ToolSelection
 }
 
 type CatalogModel = {
@@ -71,27 +73,34 @@ export function projectV1Config(v1: V1ConfigResult): ProjectionState {
       globalRules: toV2Rules(v1.permission, v1.tools),
     },
     providers: Object.entries(v1.providers).map(([id, provider]) => toV2Provider(id, provider)),
+    tools: {
+      disabled: v1.pluginConfig.disabled_tools ?? [],
+      ...(v1.pluginConfig.experimental?.max_tools ? { maxTools: v1.pluginConfig.experimental.max_tools } : {}),
+    },
   }
 }
 
 const agentKey = (state: AgentState) =>
   JSON.stringify([[...state.agents], [...state.owned].sort(), state.defaultAgent, state.globalRules])
 const providerKey = (providers: readonly ProviderDefinition[]) => JSON.stringify(providers)
+const toolKey = (selection: ToolSelection) => JSON.stringify([[...selection.disabled].sort(), selection.maxTools])
 
 export type ProjectionRegistration = { state: () => ProjectionState; dispose: Cleanup }
 
 /**
- * Projects oh-my-openagent's config into OpenCode's provider and agent registries, and keeps it current: the model
+ * Projects oh-my-openagent's config into OpenCode's provider, agent, and tool registries, and keeps it current: the model
  * catalog fills in after setup (D-016) and OpenCode's config can reload. A refresh reloads only the domains whose
  * projection changed, so the provider updates a reload itself causes settle instead of looping.
  */
 export async function registerProjection(
   ctx: Context,
   compute: (ctx: Context) => Promise<ProjectionState> = computeProjection,
+  tools: readonly OmoTool[] = [],
 ): Promise<ProjectionRegistration> {
   let state = await compute(ctx)
   const providers = await ctx.provider.transform((editor) => applyProviderState(editor, state.providers))
   const agents = await ctx.agent.transform((editor) => applyAgentState(editor, state.agents))
+  const registered = await ctx.tool.transform((editor) => applyToolState(editor, tools, state.tools))
 
   const controller = new AbortController()
   let pending: Promise<void> = Promise.resolve()
@@ -101,9 +110,11 @@ export async function registerProjection(
         const next = await compute(ctx)
         const providersChanged = providerKey(next.providers) !== providerKey(state.providers)
         const agentsChanged = agentKey(next.agents) !== agentKey(state.agents)
+        const toolsChanged = toolKey(next.tools) !== toolKey(state.tools)
         state = next
         if (providersChanged) await ctx.provider.reload()
         if (agentsChanged) await ctx.agent.reload()
+        if (toolsChanged) await ctx.tool.reload()
       })
       .catch((error: unknown) => console.error("[oh-my-openagent/v2] config refresh failed", error))
   }
@@ -125,6 +136,7 @@ export async function registerProjection(
     dispose: async () => {
       controller.abort()
       await pending
+      await registered.dispose()
       await agents.dispose()
       await providers.dispose()
     },
