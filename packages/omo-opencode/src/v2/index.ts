@@ -8,6 +8,8 @@ import { registerProjection, type DelegationSettings, type ProjectionRegistratio
 import { createBackgroundTools } from "./tools/background"
 import { createCallOmoAgent } from "./tools/call-omo-agent"
 import { createSessionTools } from "./tools/session"
+import { DelegatedSystemText } from "./delegation/system-hook"
+import { createTaskTool, type TaskSettings } from "./tools/task"
 
 export const PLUGIN_ID = "oh-my-openagent"
 export const BOOTSTRAP_STAGE = "bootstrap"
@@ -93,7 +95,41 @@ export default Plugin.define({
     let agentState: (() => AgentState) | undefined
     let projection: ProjectionRegistration | undefined
     const delegation = (): DelegationSettings =>
-      projection?.state().delegation ?? { background: {}, agents: {}, categories: {}, disabledAgents: [] }
+      projection?.state().delegation ?? {
+        background: {},
+        agents: {},
+        categories: {},
+        disabledAgents: [],
+        disabledSkills: [],
+        teamModeEnabled: false,
+        catalog: { available: [], variants: {} },
+      }
+    const taskSettings = (): TaskSettings => {
+      const current = delegation()
+      const variants = new Map(Object.entries(current.catalog.variants))
+      return {
+        categories: current.categories,
+        agents: current.agents,
+        ...(current.sisyphusAgent ? { sisyphusAgent: current.sisyphusAgent } : {}),
+        catalog: {
+          available: new Set(current.catalog.available),
+          variants: (model) => variants.get(model),
+          ...(current.catalog.systemDefaultModel ? { systemDefaultModel: current.catalog.systemDefaultModel } : {}),
+        },
+        skills: {
+          directory: context.location.directory,
+          ...(current.browserProvider ? { browserProvider: current.browserProvider } : {}),
+          disabledSkills: new Set(current.disabledSkills),
+          teamModeEnabled: current.teamModeEnabled,
+          ...(current.gitMaster ? { gitMasterConfig: current.gitMaster as never } : {}),
+        },
+        ...(current.background.syncPollTimeoutMs ? { syncPollTimeoutMs: current.background.syncPollTimeoutMs } : {}),
+        ...(current.background.taskCleanupDelayMs ? { taskCleanupDelayMs: current.background.taskCleanupDelayMs } : {}),
+      }
+    }
+    const system = new DelegatedSystemText()
+    const systemHook = await system.register(context)
+    cleanups.push(() => systemHook.dispose())
     const background = new BackgroundManager({
       session: context.session,
       events: context.event,
@@ -105,6 +141,7 @@ export default Plugin.define({
       ...createSessionTools(context),
       ...createBackgroundTools(context, background),
       createCallOmoAgent(context, background, delegation),
+      createTaskTool({ ctx: context, manager: background, system, settings: taskSettings }),
     ]
     try {
       projection = await registerProjection(context, undefined, tools)

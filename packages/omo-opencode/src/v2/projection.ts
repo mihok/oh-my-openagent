@@ -13,6 +13,7 @@ import { applyProviderState } from "./providers"
 import type { BackgroundSettings } from "./managers/background/limits"
 import { applyToolState, type OmoTool, type ToolSelection } from "./tools"
 import type { CallOmoAgentSettings } from "./tools/call-omo-agent"
+import { collectDisabledSkillAliases } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader"
 
 type Cleanup = () => Promise<void>
 
@@ -24,8 +25,19 @@ export type ProjectionState = {
   delegation: DelegationSettings
 }
 
+/** The model catalog the delegation tools resolve against, as plain data. */
+export type CatalogSnapshot = { available: string[]; variants: Record<string, string[]>; systemDefaultModel?: string }
+
 /** The config the delegation tools and the background manager read. */
-export type DelegationSettings = CallOmoAgentSettings & { background: BackgroundSettings }
+export type DelegationSettings = CallOmoAgentSettings & {
+  background: BackgroundSettings
+  sisyphusAgent?: { planner_enabled?: boolean; replace_plan?: boolean; tdd?: boolean }
+  gitMaster?: Record<string, unknown>
+  browserProvider?: "playwright" | "dev-browser" | "playwright-cli"
+  disabledSkills: string[]
+  teamModeEnabled: boolean
+  catalog: CatalogSnapshot
+}
 
 type CatalogModel = {
   id: string
@@ -66,7 +78,16 @@ async function computeProjection(ctx: Context): Promise<ProjectionState> {
     directory: ctx.location.directory,
     model: selected ? `${selected.providerID}/${selected.id}` : undefined,
   })
-  return projectV1Config(v1)
+  const projection = projectV1Config(v1)
+  const enabled = models.filter((model) => model.enabled !== false)
+  projection.delegation.catalog = {
+    available: enabled.map((model) => `${model.providerID}/${model.id}`),
+    variants: Object.fromEntries(
+      enabled.map((model) => [`${model.providerID}/${model.id}`, (model.variants ?? []).map((variant) => variant.id)]),
+    ),
+    ...(selected ? { systemDefaultModel: `${selected.providerID}/${selected.id}` } : {}),
+  }
+  return projection
 }
 
 /** V1's computed config in V2's shapes. */
@@ -82,12 +103,21 @@ export function projectV1Config(v1: V1ConfigResult): ProjectionState {
     tools: {
       disabled: v1.pluginConfig.disabled_tools ?? [],
       ...(v1.pluginConfig.experimental?.max_tools ? { maxTools: v1.pluginConfig.experimental.max_tools } : {}),
+      revision: JSON.stringify(v1.pluginConfig.categories ?? {}),
     },
     delegation: {
       background: (v1.pluginConfig.background_task ?? {}) as BackgroundSettings,
       agents: (v1.pluginConfig.agents ?? {}) as DelegationSettings["agents"],
       categories: (v1.pluginConfig.categories ?? {}) as DelegationSettings["categories"],
       disabledAgents: v1.pluginConfig.disabled_agents ?? [],
+      ...(v1.pluginConfig.sisyphus_agent ? { sisyphusAgent: v1.pluginConfig.sisyphus_agent } : {}),
+      ...(v1.pluginConfig.git_master ? { gitMaster: v1.pluginConfig.git_master as Record<string, unknown> } : {}),
+      ...(v1.pluginConfig.browser_automation_engine?.provider
+        ? { browserProvider: v1.pluginConfig.browser_automation_engine.provider }
+        : {}),
+      disabledSkills: [...collectDisabledSkillAliases(v1.pluginConfig as never)],
+      teamModeEnabled: v1.pluginConfig.team_mode?.enabled ?? false,
+      catalog: { available: [], variants: {} },
     },
   }
 }
@@ -95,7 +125,8 @@ export function projectV1Config(v1: V1ConfigResult): ProjectionState {
 const agentKey = (state: AgentState) =>
   JSON.stringify([[...state.agents], [...state.owned].sort(), state.defaultAgent, state.globalRules])
 const providerKey = (providers: readonly ProviderDefinition[]) => JSON.stringify(providers)
-const toolKey = (selection: ToolSelection) => JSON.stringify([[...selection.disabled].sort(), selection.maxTools])
+const toolKey = (selection: ToolSelection) =>
+  JSON.stringify([[...selection.disabled].sort(), selection.maxTools, selection.revision])
 
 export type ProjectionRegistration = { state: () => ProjectionState; dispose: Cleanup }
 
