@@ -280,7 +280,12 @@ const CONFIG_KEYS = {
     "passing",
   ),
   ...rows("config", ["default_run_agent"], "out-of-scope", "Read only by V1's `run` CLI; the omo CLI is out of scope."),
-  ...rows("config", ["telemetry"]),
+  ...rows(
+    "config",
+    ["telemetry"],
+    "out-of-scope",
+    "V1's plugin telemetry (usage reports to upstream's PostHog) is left behind by maintainer decision (D-029).",
+  ),
   ...rows("delegation", ["babysitting", "background_task", "categories"]),
   ...rows("context", ["keyword_detector"]),
   ...rows("tools", ["comment_checker", "hashline_edit"]),
