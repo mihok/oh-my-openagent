@@ -28,6 +28,16 @@ describe("facade manifest", () => {
     })
   })
 
+  it("#given members the formatter left without semicolons #when generating #then the manifest matches the semicolon form", () => {
+    const member = (end: string) =>
+      `export interface X {\n  readonly mode:\n    | "a"\n    | "b"${end}\n  /**\n   * Does a thing.\n   * @tier read\n   * @policy none\n   * @wire windows\n   */\n  go(\n    target: string,\n    options?: { readonly fast: boolean }\n  ): Promise<void>${end}\n}\n`
+
+    expect(buildFacadeManifest(member(""))).toEqual(buildFacadeManifest(member(";")))
+    expect(buildFacadeManifest(member("")).methods).toMatchObject([
+      { method: "X.go", params: [{ name: "target" }, { name: "options", optional: true }], returns: "Promise<void>" },
+    ])
+  })
+
   it("#given a method without tags or with an unknown wire method #when generating #then generation fails naming it", () => {
     const untagged = "export interface X {\n\t/** Does a thing. */\n\tgo(): Promise<void>;\n}\n"
     const unknownWire =

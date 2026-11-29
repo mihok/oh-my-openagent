@@ -127,6 +127,23 @@ function methodEntry(owner: string, member: string, doc: DocTags): FacadeMethodE
   }
 }
 
+/**
+ * The end of the member that starts `text`: the index of its terminating `;`, or of the line break that ends it when the
+ * formatter leaves semicolons out. Line breaks inside brackets, and lines continuing a type with `|` or `&`, do not end it.
+ */
+function memberEnd(text: string): number {
+  let depth = 0
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index] ?? ""
+    if (char === ">" && text[index - 1] === "=") continue
+    if (OPEN.has(char)) depth += 1
+    else if (CLOSE.has(char)) depth -= 1
+    else if (depth === 0 && char === ";") return index
+    else if (depth === 0 && char === "\n" && !/^\s*[|&]/.test(text.slice(index + 1))) return index
+  }
+  return -1
+}
+
 /** The members of one interface body, each with the doc comment right before it. */
 function members(body: string, owner: string): { readonly text: string; readonly doc: DocTags | undefined }[] {
   const found: { text: string; doc: DocTags | undefined }[] = []
@@ -143,13 +160,12 @@ function members(body: string, owner: string): { readonly text: string; readonly
       continue
     }
     if (rest.startsWith("//") || rest.startsWith("/*")) throw new Error(`${owner}: only doc comments are supported`)
-    const [text] = splitTopLevel(rest, ";")
-    if (text === undefined) throw new Error(`${owner}: unterminated member`)
-    const end = rest.indexOf(text) + text.length
-    if (rest[end] !== ";") throw new Error(`${owner}: member ${JSON.stringify(text)} must end with ';'`)
+    const end = memberEnd(rest)
+    const text = (end < 0 ? rest : rest.slice(0, end)).trim()
+    if (text.length === 0) throw new Error(`${owner}: unterminated member`)
     found.push({ text: text.replace(/\s+/g, " "), doc })
     doc = undefined
-    rest = rest.slice(end + 1)
+    rest = end < 0 ? "" : rest.slice(end + 1)
   }
 }
 
