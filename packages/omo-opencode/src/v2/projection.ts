@@ -1,5 +1,7 @@
 import type { Context } from "@opencode/plugin/promise/plugin"
 import { applyAgentState, type AgentState } from "./agents"
+import { buildCategoryAgents } from "./agents/categories"
+import type { ModelCatalog } from "./delegation/categories/resolve"
 import { toV2AgentFields, toV2Rules } from "./compat/agent"
 import { toV2Provider, type ProviderDefinition } from "./compat/provider"
 import {
@@ -27,6 +29,16 @@ export type ProjectionState = {
 
 /** The model catalog the delegation tools resolve against, as plain data. */
 export type CatalogSnapshot = { available: string[]; variants: Record<string, string[]>; systemDefaultModel?: string }
+
+/** The catalog snapshot as the resolvers read it. */
+export function toModelCatalog(snapshot: CatalogSnapshot): ModelCatalog {
+  const variants = new Map(Object.entries(snapshot.variants))
+  return {
+    available: new Set(snapshot.available),
+    variants: (model) => variants.get(model),
+    ...(snapshot.systemDefaultModel ? { systemDefaultModel: snapshot.systemDefaultModel } : {}),
+  }
+}
 
 /** The config the delegation tools and the background manager read. */
 export type DelegationSettings = CallOmoAgentSettings & {
@@ -87,7 +99,30 @@ async function computeProjection(ctx: Context): Promise<ProjectionState> {
     ),
     ...(selected ? { systemDefaultModel: `${selected.providerID}/${selected.id}` } : {}),
   }
-  return projection
+  return withCategoryAgents(projection)
+}
+
+/** Adds each task category as a subagent once the catalog is known (D-032). */
+function withCategoryAgents(projection: ProjectionState): ProjectionState {
+  const juniorModel = projection.delegation.agents["sisyphus-junior"]?.model
+  const categoryAgents = buildCategoryAgents({
+    categories: projection.delegation.categories,
+    ...(juniorModel ? { sisyphusJuniorModel: juniorModel } : {}),
+    junior: projection.agents.agents.get("sisyphus-junior"),
+    catalog: toModelCatalog(projection.delegation.catalog),
+    takenIds: new Set(projection.agents.agents.keys()),
+  })
+  for (const [name, reason] of categoryAgents.skipped) {
+    console.error(`[oh-my-openagent/v2] category "${name}" is not offered as a subagent: ${reason.split("\n")[0]}`)
+  }
+  return {
+    ...projection,
+    agents: {
+      ...projection.agents,
+      agents: new Map([...projection.agents.agents, ...categoryAgents.agents]),
+      owned: new Set([...projection.agents.owned, ...categoryAgents.agents.keys()]),
+    },
+  }
 }
 
 /** V1's computed config in V2's shapes. */

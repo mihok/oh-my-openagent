@@ -32,6 +32,8 @@ export default Plugin.define({
           options: { baseURL: url },
           models: {
             "mock-1": { name: "Mock 1", tool_call: true, limit: { context: 128000, output: 8000 } },
+            "mock-2": { name: "Mock 2", tool_call: true, limit: { context: 128000, output: 8000 } },
+            "mock-flaky": { name: "Mock Flaky", tool_call: true, limit: { context: 128000, output: 8000 } },
           },
         },
         { OMO_QA_MOCK_MODEL_KEY: "mock-key" },

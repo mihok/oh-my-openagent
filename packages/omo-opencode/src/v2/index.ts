@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { z } from "zod"
 import type { AgentState } from "./agents"
 import { BackgroundManager } from "./managers/background/manager"
-import { registerProjection, type DelegationSettings, type ProjectionRegistration } from "./projection"
+import { registerProjection, toModelCatalog, type DelegationSettings, type ProjectionRegistration } from "./projection"
 import { createBackgroundTools } from "./tools/background"
 import { createCallOmoAgent } from "./tools/call-omo-agent"
 import { createSessionTools } from "./tools/session"
@@ -106,16 +106,11 @@ export default Plugin.define({
       }
     const taskSettings = (): TaskSettings => {
       const current = delegation()
-      const variants = new Map(Object.entries(current.catalog.variants))
       return {
         categories: current.categories,
         agents: current.agents,
         ...(current.sisyphusAgent ? { sisyphusAgent: current.sisyphusAgent } : {}),
-        catalog: {
-          available: new Set(current.catalog.available),
-          variants: (model) => variants.get(model),
-          ...(current.catalog.systemDefaultModel ? { systemDefaultModel: current.catalog.systemDefaultModel } : {}),
-        },
+        catalog: toModelCatalog(current.catalog),
         skills: {
           directory: context.location.directory,
           ...(current.browserProvider ? { browserProvider: current.browserProvider } : {}),
