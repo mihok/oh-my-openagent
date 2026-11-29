@@ -278,6 +278,14 @@ Rationale: OpenCode 2 otherwise registers a plugin tool as a Code Mode tool, cal
 
 Status: accepted. Implemented in slice 3a with the session tools.
 
+### D-029: V1's plugin telemetry is left behind
+
+Decision: the V2 host sends no usage telemetry. V1's plugin telemetry (a startup report to upstream's PostHog, gated by the `telemetry` key) is not ported, and the `telemetry` config row is out of scope. The key still loads through V1's config loader without effect. Do not port `telemetry-core` reporting or V1's telemetry startup path into `v2/`, including when an upstream sync changes them.
+
+Rationale: maintainer decision. The downstream port should not report to upstream's analytics.
+
+Status: accepted.
+
 ### D-023: OpenCode releases come first
 
 Decision: when OpenCode publishes a new release, updating to it is the next piece of V2 work and preempts slice work. The update is one PR that:
@@ -338,7 +346,7 @@ Rows per slice (241 total; the two agent/model guard hooks moved from agents to 
 | Slice | Rows | What it covers |
 |---|---|---|
 | agents | 12 | 11 built-in agents, the Claude Code agent loader (all passing in slice 1) |
-| config | 19 | the `config` hook point, 17 config keys, the OpenGateway provider (17 passing in slice 2; `default_run_agent` out of scope; `telemetry` pending a decision) |
+| config | 19 | the `config` hook point, 17 config keys, the OpenGateway provider (17 passing in slice 2; `default_run_agent` and `telemetry` out of scope) |
 | delegation | 19 | tool registration, 8 delegation and session tools, 6 hooks, background agents, 3 config keys (tool registration and the 4 session tools passing in slice 3a) |
 | context | 22 | 5 chat/context hook points, 13 injector, detector, and agent/model guard hooks, 3 context features, 1 config key |
 | tools | 31 | 3 tool hook points, 7 tools, 18 tool guard and recovery hooks, tool metadata, 2 config keys |
@@ -399,5 +407,4 @@ The real-host harness uses the installed OpenCode binary, a temporary config roo
 
 - The exact auto-continue mechanism after compaction.
 - The minimum TUI surface for the first TUI slice.
-- Plugin telemetry: V1 reports usage to upstream's PostHog at startup, gated by the `telemetry` key. Whether the downstream port should send it is a maintainer decision; the `telemetry` row stays pending until then.
 - Whether the V2 host ships as a package `./v2` export, a separate `dist/v2` directory, or both. The current plan is both: the export for package consumers and the directory for local plugin configs.
