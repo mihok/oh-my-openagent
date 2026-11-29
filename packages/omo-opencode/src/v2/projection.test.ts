@@ -10,7 +10,11 @@ const fields = (overrides: Partial<V2AgentFields> = {}): V2AgentFields => ({
   ...overrides,
 })
 
-const projection = (system: string, providers: readonly ProviderDefinition[] = []): ProjectionState => ({
+const projection = (
+  system: string,
+  providers: readonly ProviderDefinition[] = [],
+  disabled: readonly string[] = [],
+): ProjectionState => ({
   agents: {
     agents: new Map([["oracle", fields({ system })]]),
     owned: new Set(["oracle"]),
@@ -18,17 +22,22 @@ const projection = (system: string, providers: readonly ProviderDefinition[] = [
     globalRules: [],
   } satisfies AgentState,
   providers,
+  tools: { disabled },
 })
 
 // A plugin context with only what the projection uses: provider and agent transforms with reload, and an event
 // stream the test feeds by hand.
 function fakeContext() {
-  const transforms = { provider: [] as Array<(editor: never) => void>, agent: [] as Array<(editor: never) => void> }
-  const reloads = { provider: 0, agent: 0 }
+  const transforms = {
+    provider: [] as Array<(editor: never) => void>,
+    agent: [] as Array<(editor: never) => void>,
+    tool: [] as Array<(editor: never) => void>,
+  }
+  const reloads = { provider: 0, agent: 0, tool: 0 }
   let disposed = 0
   const queue: Array<{ type: string }> = []
   let wake: (() => void) | undefined
-  const domain = (name: "provider" | "agent") => ({
+  const domain = (name: "provider" | "agent" | "tool") => ({
     transform: async (callback: (editor: never) => void) => {
       transforms[name].push(callback)
       return { dispose: async () => void disposed++ }
@@ -38,6 +47,7 @@ function fakeContext() {
   const ctx = {
     provider: domain("provider"),
     agent: domain("agent"),
+    tool: domain("tool"),
     event: {
       subscribe: async function* (options: { types: string[]; signal: AbortSignal }) {
         while (!options.signal.aborted) {
@@ -62,6 +72,7 @@ function fakeContext() {
       wake?.()
     },
     disposed: () => disposed,
+    transforms,
   }
 }
 
@@ -84,10 +95,10 @@ describe("registerProjection", () => {
     fake.push({ type: "model.updated" })
     await settle(() => fake.reloads.agent === 1)
 
-    expect(fake.reloads).toEqual({ provider: 0, agent: 1 })
+    expect(fake.reloads).toEqual({ provider: 0, agent: 1, tool: 0 })
     expect(registration.state().agents.agents.get("oracle")?.system).toBe("second")
     await registration.dispose()
-    expect(fake.disposed()).toBe(2)
+    expect(fake.disposed()).toBe(3)
   })
 
   test("#given a refresh that changes nothing #then nothing reloads, so a reload's own events settle", async () => {
@@ -105,7 +116,7 @@ describe("registerProjection", () => {
     await registration.dispose()
 
     expect(computed).toBe(3)
-    expect(fake.reloads).toEqual({ provider: 0, agent: 0 })
+    expect(fake.reloads).toEqual({ provider: 0, agent: 0, tool: 0 })
   })
 
   test("#given a provider change #then the providers reload", async () => {
@@ -118,7 +129,28 @@ describe("registerProjection", () => {
     fake.push({ type: "config.updated" })
     await settle(() => fake.reloads.provider === 1)
 
-    expect(fake.reloads).toEqual({ provider: 1, agent: 0 })
+    expect(fake.reloads).toEqual({ provider: 1, agent: 0, tool: 0 })
+    await registration.dispose()
+  })
+
+  test("#given a disabled_tools change #then only the tools reload, and the transform applies the new selection", async () => {
+    const fake = fakeContext()
+    let computed = 0
+    const tools = [{ name: "session_read" }, { name: "session_info" }] as never
+    const registration = await registerProjection(
+      fake.ctx,
+      async () => (computed++ === 0 ? projection("same") : projection("same", [], ["session_info"])),
+      tools,
+    )
+
+    fake.push({ type: "config.updated" })
+    await settle(() => fake.reloads.tool === 1)
+    const added: string[] = []
+    for (const transform of fake.transforms.tool)
+      transform({ add: (tool: { name: string }) => void added.push(tool.name) } as never)
+
+    expect(fake.reloads).toEqual({ provider: 0, agent: 0, tool: 1 })
+    expect(added).toEqual(["session_read"])
     await registration.dispose()
   })
 
@@ -140,7 +172,7 @@ describe("registerProjection", () => {
     }
 
     expect(registration.state().agents.agents.get("oracle")?.system).toBe("kept")
-    expect(fake.reloads).toEqual({ provider: 0, agent: 0 })
+    expect(fake.reloads).toEqual({ provider: 0, agent: 0, tool: 0 })
     await registration.dispose()
   })
 })

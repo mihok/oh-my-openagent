@@ -270,6 +270,14 @@ Rationale: matches V1's evaluation order: defaults, then config-level rules, the
 
 Status: accepted.
 
+### D-028: oh-my-openagent's tools are direct tools
+
+Decision: register every oh-my-openagent tool with `options.codemode: false` (`v2/tools/index.ts`), under its V1 name, after V1's `disabled_tools` filter and `experimental.max_tools` cap. The tools are rewritten natively in `v2/tools/` on the V2 domains; V1's code is the specification, and each tool's parity test compares its output with V1's code on the same input.
+
+Rationale: OpenCode 2 otherwise registers a plugin tool as a Code Mode tool, callable only inside `execute`. V1's tools were direct tools, and the agents' prompts call them by name. Tool selection is part of the config projection, so a `disabled_tools` or `max_tools` change reloads the tools.
+
+Status: accepted. Implemented in slice 3a with the session tools.
+
 ### D-023: OpenCode releases come first
 
 Decision: when OpenCode publishes a new release, updating to it is the next piece of V2 work and preempts slice work. The update is one PR that:
@@ -331,7 +339,7 @@ Rows per slice (241 total; the two agent/model guard hooks moved from agents to 
 |---|---|---|
 | agents | 12 | 11 built-in agents, the Claude Code agent loader (all passing in slice 1) |
 | config | 19 | the `config` hook point, 17 config keys, the OpenGateway provider (17 passing in slice 2; `default_run_agent` out of scope; `telemetry` pending a decision) |
-| delegation | 19 | tool registration, 8 delegation and session tools, 6 hooks, background agents, 3 config keys |
+| delegation | 19 | tool registration, 8 delegation and session tools, 6 hooks, background agents, 3 config keys (tool registration and the 4 session tools passing in slice 3a) |
 | context | 22 | 5 chat/context hook points, 13 injector, detector, and agent/model guard hooks, 3 context features, 1 config key |
 | tools | 31 | 3 tool hook points, 7 tools, 18 tool guard and recovery hooks, tool metadata, 2 config keys |
 | commands-mcp-skills | 65 | command interception, 2 hooks, 7 commands, 4 MCP servers, 20 shared and 14 built-in skills, 8 loaders, 9 config keys |
@@ -353,6 +361,11 @@ Behavior observed on the real 2.4.2 host that the docs do not state, recorded so
 - Changing OpenCode's own `opencode.jsonc` emits `config.updated` to plugins. Changing `.omo/omo.jsonc` emits nothing, as in V1, where OpenCode 1 re-ran the `config` hook only when its own config reloaded.
 - `ctx.provider.reload()` emits `provider.updated` and `model.updated`, so a plugin that refreshes on those events must skip reloads that change nothing.
 - Provider `settings` (including an API key) are returned by the model and provider APIs to authenticated local clients; OpenCode does the same for providers configured with a key.
+- A plugin tool is a Code Mode tool unless it sets `options.codemode: false`. A model that calls a Code Mode tool directly gets it run through `execute` with a `<tool-repair>` note prepended to the result.
+- A tool's `input` may be a zod schema (Standard Schema); the host derives the JSON Schema the model receives, descriptions included.
+- `ctx.session.context` returns a session's whole history, compaction markers and `idle` entries included, not only the window after the last compaction. User, synthetic, and assistant entries are the conversation; `list({ parentID: null })` returns top-level sessions, newest first by last update, paged with `cursor.next`. `list({ search })` matched nothing in a fresh session. OpenCode 2 has no todo API, so the session tools read only the Claude Code todo files V1 falls back to; the continuation slice must add oh-my-openagent's own todos (D-012) to `session_read` and `session_info` when it defines them.
+- A configured plugin path must be a directory; its `index.ts` (or built `index.js`) is the entry. `GET /api/tool` answers `null`.
+- Real-host checks run full model turns against a local OpenAI-compatible mock (`script/qa/opencode-v2-mock-model.ts`), added by the QA-only plugin `script/qa/fixtures/mock-model-plugin`, so no request leaves the machine.
 - V1's own startup migration drops some legacy keys (for example `disabled_agents`) and keeps an existing `.omo/omo.jsonc` unchanged when both exist; the host runs it unchanged.
 
 ## Known gaps and mitigations

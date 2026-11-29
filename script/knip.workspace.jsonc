@@ -67,6 +67,8 @@
         "script/qa/desktop/linux/expect-sabotage.ts",
         "script/qa/desktop/windows.ts",
         "script/qa/desktop/windows/expect-sabotage.ts",
+        // the QA-only OpenCode 2 plugin the real-host checks load by path (script/qa/opencode-v2-session-tools.ts)
+        "script/qa/fixtures/mock-model-plugin/index.ts",
         "script/qa/omo-native-eval-smoke.mjs",
         "script/qa/omo-native-parity-smoke.mjs",
         "script/qa/python-kernel-warmup.mjs",
@@ -272,6 +274,8 @@
     "script/oxlint/biome-ports.ts": ["default"],
     // jsPlugin entry: the oxlint loader reads its default export (the plugin object) by path (#14208)
     "script/oxlint/testing.ts": ["default"],
+    // QA-only OpenCode 2 plugin: the host loads its default export (the plugin) by path
+    "script/qa/fixtures/mock-model-plugin/index.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) combineFragments
     "script/package-log-blocks.ts": ["combineFragments"],
     // pre-existing at origin dev 4686e425b5: unused export(s) main

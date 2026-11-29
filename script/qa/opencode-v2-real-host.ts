@@ -28,11 +28,15 @@ export type PluginEntry = {
 
 const OPENCODE_BIN = process.env.OPENCODE_BIN ?? join(homedir(), ".opencode", "bin", "opencode")
 
-export async function createSandbox(pluginPath: string, baseDir = tmpdir()): Promise<RealHostSandbox> {
+export async function createSandbox(
+  pluginPath: string | readonly string[],
+  baseDir = tmpdir(),
+): Promise<RealHostSandbox> {
   const root = await mkdtemp(join(baseDir, "omo-v2-real-host-"))
   const dirs = ["config/opencode", "data", "state", "cache", "home", "project"]
   await Promise.all(dirs.map((dir) => mkdir(join(root, dir), { recursive: true })))
-  const config = { $schema: "https://opencode.ai/config.json", plugins: [resolve(pluginPath)] }
+  const plugins = (typeof pluginPath === "string" ? [pluginPath] : pluginPath).map((path) => resolve(path))
+  const config = { $schema: "https://opencode.ai/config.json", plugins }
   await writeFile(join(root, "config/opencode/opencode.jsonc"), `${JSON.stringify(config, null, 2)}\n`)
   return {
     root,

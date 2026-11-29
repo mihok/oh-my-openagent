@@ -10,6 +10,16 @@ import v2Plugin, { BOOTSTRAP_STAGE, PLUGIN_ID, statusHandler } from "./index"
 import { INVENTORY, type Category } from "./parity/inventory"
 import { projectV1Config, type ProjectionState } from "./projection"
 import type { V1ConfigResult } from "./compat/v1-config"
+import { filterDisabledTools } from "../shared/disabled-tools"
+import { trimToolsToCap } from "../plugin/tool-registry-trimming"
+import {
+  formatSearchResults as v1FormatSearchResults,
+  formatSessionInfo as v1FormatSessionInfo,
+  formatSessionMessages as v1FormatSessionMessages,
+} from "../tools/session-manager/session-formatter"
+import { applyToolState } from "./tools"
+import { createSessionTools } from "./tools/session"
+import { assistant, fakeSessions, toolContext, user } from "./tools/session/fake-sessions.test-helpers"
 
 // A V2 agent editor: `update` creates a missing agent, as `ctx.agent.transform` does on 2.4.x (D-006).
 function agentRegistry(state: AgentState): Map<string, Record<string, unknown>> {
@@ -123,7 +133,40 @@ const loaded = (key: keyof typeof CONFIGURED) => () => {
 }
 const configuredIds = () => [...configuredProjection.agents.agents.keys()]
 
-const PROOFS: Record<string, () => void> = {
+// Session tools over one recorded OpenCode 2 session, against V1's formatter on the same conversation. Real-host
+// evidence: `bun run qa:opencode-v2:session-tools`.
+const SESSION_T0 = Date.UTC(2026, 10, 20, 10, 30)
+const sessionTool = async (name: string, input: Record<string, unknown>) => {
+  const { ctx } = fakeSessions([
+    {
+      id: "ses_parity",
+      updated: SESSION_T0 + 1000,
+      entries: [
+        user("msg_1", SESSION_T0, "Where is the parity marker?"),
+        assistant("msg_2", SESSION_T0 + 1000, "oracle", [{ type: "text", text: "The parity marker is here." }]),
+      ],
+    },
+  ])
+  const tool = createSessionTools(ctx).find((candidate) => candidate.name === name)
+  return String((await tool?.execute(input as never, toolContext()))?.content)
+}
+const parityMessages = [
+  {
+    id: "msg_1",
+    role: "user" as const,
+    time: { created: SESSION_T0 },
+    parts: [{ id: "", type: "text", text: "Where is the parity marker?" }],
+  },
+  {
+    id: "msg_2",
+    role: "assistant" as const,
+    agent: "oracle",
+    time: { created: SESSION_T0 + 1000 },
+    parts: [{ id: "", type: "text", text: "The parity marker is here." }],
+  },
+]
+
+const PROOFS: Record<string, () => void | Promise<void>> = {
   ...Object.fromEntries(Object.keys(INVENTORY.agents).map((id) => [`agents: ${id}`, agentRow(id)])),
   "features: claude-code-agent-loader": () => {
     expect(registered.get("reviewer")).toMatchObject({ description: expect.stringContaining("Reviews") })
@@ -165,6 +208,66 @@ const PROOFS: Record<string, () => void> = {
   "config keys: i18n": loaded("i18n"),
   "config keys: model_capabilities": loaded("model_capabilities"),
   "config keys: sisyphus": loaded("sisyphus"),
+  "hook points: tool": () => {
+    const names = ["task", "session_list", "session_read", "session_search", "session_info", "look_at", "skill"]
+    const selection = { disabled: ["session_info"], maxTools: 4 }
+    const v1 = filterDisabledTools(Object.fromEntries(names.map((name) => [name, {}])) as never, selection.disabled)
+    trimToolsToCap(v1, selection.maxTools)
+    const added: Array<{ name: string; options?: { codemode?: boolean } }> = []
+    applyToolState(
+      { add: (tool: (typeof added)[number]) => void added.push(tool) } as never,
+      names.map((name) => ({ name })) as never,
+      selection,
+    )
+
+    expect(added.map((tool) => tool.name)).toEqual(Object.keys(v1))
+    expect(added.every((tool) => tool.options?.codemode === false)).toBe(true)
+  },
+  "tools: session_read": async () =>
+    expect(await sessionTool("session_read", { session_id: "ses_parity" })).toBe(
+      v1FormatSessionMessages(parityMessages),
+    ),
+  "tools: session_info": async () =>
+    expect(await sessionTool("session_info", { session_id: "ses_parity" })).toBe(
+      v1FormatSessionInfo({
+        id: "ses_parity",
+        message_count: 2,
+        first_message: new Date(SESSION_T0),
+        last_message: new Date(SESSION_T0 + 1000),
+        agents_used: ["oracle"],
+        has_todos: false,
+        has_transcript: false,
+        todos: [],
+        transcript_entries: 0,
+      }),
+    ),
+  "tools: session_search": async () =>
+    expect(await sessionTool("session_search", { query: "PARITY MARKER" })).toBe(
+      v1FormatSearchResults([
+        {
+          session_id: "ses_parity",
+          message_id: "msg_2",
+          role: "assistant",
+          excerpt: "The parity marker is here.",
+          match_count: 1,
+          timestamp: SESSION_T0 + 1000,
+        },
+        {
+          session_id: "ses_parity",
+          message_id: "msg_1",
+          role: "user",
+          excerpt: "Where is the parity marker?",
+          match_count: 1,
+          timestamp: SESSION_T0,
+        },
+      ]),
+    ),
+  "tools: session_list": async () =>
+    expect((await sessionTool("session_list", {})).split("\n")).toEqual([
+      "| Session ID | Messages | First      | Last       | Agents |",
+      "|------------|----------|------------|------------|--------|",
+      "| ses_parity | 2        | 2026-11-20 | 2026-11-20 | oracle |",
+    ]),
   "config keys: sisyphus_agent": () => {
     expect(configuredIds()).not.toContain("prometheus")
     expect(configuredIds()).toContain("OpenCode-Builder")

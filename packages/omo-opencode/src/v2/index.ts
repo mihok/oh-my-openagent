@@ -4,6 +4,7 @@ import { createHash } from "node:crypto"
 import { z } from "zod"
 import type { AgentState } from "./agents"
 import { registerProjection } from "./projection"
+import { createSessionTools } from "./tools/session"
 
 export const PLUGIN_ID = "oh-my-openagent"
 export const BOOTSTRAP_STAGE = "bootstrap"
@@ -88,7 +89,7 @@ export default Plugin.define({
     const cleanups: Cleanup[] = []
     let agentState: (() => AgentState) | undefined
     try {
-      const projection = await registerProjection(context)
+      const projection = await registerProjection(context, undefined, createSessionTools(context))
       agentState = () => projection.state().agents
       cleanups.push(projection.dispose)
     } catch (error) {
