@@ -274,8 +274,6 @@
     "script/oxlint/biome-ports.ts": ["default"],
     // jsPlugin entry: the oxlint loader reads its default export (the plugin object) by path (#14208)
     "script/oxlint/testing.ts": ["default"],
-    // QA-only OpenCode 2 plugin: the host loads its default export (the plugin) by path
-    "script/qa/fixtures/mock-model-plugin/index.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) combineFragments
     "script/package-log-blocks.ts": ["combineFragments"],
     // pre-existing at origin dev 4686e425b5: unused export(s) main
@@ -306,6 +304,8 @@
     "script/qa/desktop/macos/tcc.ts": ["tccDiagnostic"],
     // pre-existing at origin dev 4686e425b5: unused export(s) INVALID_STOP_CHORD
     "script/qa/desktop/windows/scenarios-guard.ts": ["INVALID_STOP_CHORD"],
+    // QA-only OpenCode 2 plugin: the host loads its default export (the plugin) by path
+    "script/qa/fixtures/mock-model-plugin/index.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DOCTOR_EXPECTED_ONLY, sectionKey, compareLines, BINARY_ONLY_REQUIRED_STEPS, memoryReceiptFailures
     "script/qa/omo-native-parity-compare.mjs": ["DOCTOR_EXPECTED_ONLY", "sectionKey", "compareLines", "BINARY_ONLY_REQUIRED_STEPS", "memoryReceiptFailures"],
     // pre-existing at origin dev 4686e425b5: unused export(s) GOVERNED_SURFACES
