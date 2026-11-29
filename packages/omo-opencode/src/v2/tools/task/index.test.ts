@@ -6,7 +6,8 @@ import { DelegatedSystemText } from "../../delegation/system-hook"
 import { fakeHost, settle, toolContext } from "../../managers/background/fake-host.test-helpers"
 import { SESSION_METADATA_KEY } from "../../managers/background/limits"
 import { BackgroundManager } from "../../managers/background/manager"
-import { createTaskTool, delegatedPermissions, type TaskSettings } from "./index"
+import { delegatedPermissions } from "../../delegation/permissions"
+import { createTaskTool, type TaskSettings } from "./index"
 
 let root: string
 let previousHome: string | undefined
@@ -159,8 +160,16 @@ describe("task", () => {
 test("#given delegated agents #then the child sessions get V1's tool restrictions as deny rules", () => {
   const actions = (agent: string, allowTask = false) =>
     delegatedPermissions(agent, { allowTask }).map((rule) => rule.action)
-  expect(actions("Sisyphus-Junior")).toEqual(["question", "task", "subagent"])
-  expect(actions("explore")).toEqual(["question", "task", "write", "edit", "call_omo_agent", "subagent"])
+  expect(actions("Sisyphus-Junior")).toEqual(["question", "task", "subagent", "subagent_sync"])
+  expect(actions("explore")).toEqual([
+    "question",
+    "task",
+    "write",
+    "edit",
+    "call_omo_agent",
+    "subagent",
+    "subagent_sync",
+  ])
   expect(actions("plan", true)).toEqual(["question"])
   expect(
     delegatedPermissions("oracle", { allowTask: true, tools: { webfetch: false } }).map((rule) => rule.action),

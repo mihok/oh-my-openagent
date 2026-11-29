@@ -70,7 +70,10 @@ export function buildCategoryAgents(input: {
             },
           }
         : {}),
-      permissions: [...input.junior.permissions, ...["question", "task", "subagent", ...deniedTools].map(deny)],
+      permissions: [
+        ...input.junior.permissions,
+        ...["question", "task", "subagent", "subagent_sync", ...deniedTools].map(deny),
+      ],
       sampling: {
         ...input.junior.sampling,
         ...(model?.temperature !== undefined ? { temperature: model.temperature } : {}),

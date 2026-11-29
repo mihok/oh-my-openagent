@@ -92,7 +92,13 @@ export function fakeHost(options: { failPrompt?: string; failInterrupt?: boolean
     get: async ({ sessionID }: { sessionID: string }) => {
       const found = sessions.get(sessionID)
       if (!found) throw notFound()
-      return { id: found.id, parentID: found.parentID, metadata: found.metadata, location: found.location }
+      return {
+        id: found.id,
+        parentID: found.parentID,
+        agent: found.agent,
+        metadata: found.metadata,
+        location: found.location,
+      }
     },
     prompt: async (input: { sessionID: string; text: string }) => {
       if (options.failPrompt) throw new Error(options.failPrompt)
@@ -110,6 +116,16 @@ export function fakeHost(options: { failPrompt?: string; failInterrupt?: boolean
       for (const resolve of waiters.get(sessionID) ?? []) resolve()
       waiters.delete(sessionID)
       return { interrupted: true }
+    },
+    switchAgent: async ({ sessionID, agent }: { sessionID: string; agent: string }) => {
+      const found = sessions.get(sessionID)
+      if (!found) throw notFound()
+      found.agent = agent
+    },
+    switchModel: async ({ sessionID, model }: { sessionID: string; model: unknown }) => {
+      const found = sessions.get(sessionID)
+      if (!found) throw notFound()
+      found.model = model
     },
     remove: async ({ sessionID }: { sessionID: string }) => {
       removed.push(sessionID)

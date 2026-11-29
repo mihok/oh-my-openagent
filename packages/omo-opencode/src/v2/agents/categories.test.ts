@@ -44,6 +44,7 @@ describe("buildCategoryAgents", () => {
       "question:deny",
       "task:deny",
       "subagent:deny",
+      "subagent_sync:deny",
       "webfetch:deny",
     ])
   })
