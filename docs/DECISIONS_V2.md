@@ -315,6 +315,20 @@ Implementation notes (slice 3b-2):
 - `load_skills` resolves against `@oh-my-opencode/skills-loader-core`'s discovered and built-in skills, then OpenCode's own (`ctx.skill.list()`). Skills from config sources join when the skills slice ports V1's skill context, and `task` must then resolve against it.
 - The sync wait is V1's inactivity window (`background_task.syncPollTimeoutMs`, 30 minutes by default), restarted whenever the child session updates. A sync `task_id` continuation of a linked background child also gets OpenCode's report in the parent.
 
+### D-032: native OpenCode 2 support; this repository will fork away from upstream
+
+Decision (maintainer, 2026-11-29): the OpenCode 2 host builds oh-my-openagent's ideas on OpenCode 2's own primitives instead of reproducing V1's tool contract. This repository aims to keep what oh-my-openagent was, an open project, and expects to break from `code-yeongyu/oh-my-openagent`, whose own direction (its CLA, and OmO Native, which its OpenCode 2 entry merely points to since commit `3145624ffa`) differs. Concretely:
+- Delegation uses OpenCode 2's `subagent` tool. Each task category becomes a generated subagent (`subagent(agent="quick")`): Sisyphus-Junior's prompt with the category's prompt append, on the model the category resolver picks (D-031).
+- A small oh-my-openagent tool keeps blocking (sync) delegation next to `subagent`, including V1's monitored run for unstable models.
+- oh-my-openagent's tools that OpenCode 2 now provides natively are retired once the prompts no longer name them: `task`, `call_omo_agent`, `background_output`, `background_cancel`, `session_list`, `session_read`, `session_search`, `session_info`. Their parity rows, and the delegation hooks that only served `task`, become out of scope with "replaced by OpenCode 2 native …" as the reason.
+- The host owns its prompts: the agent prompts, V1's prompt builders, and the Sisyphus prompts senpi ships move into the V2 host and are rewritten for OpenCode 2 (`subagent`, the sync tool, skills loaded through OpenCode's `skill` tool). D-004's V1 config adapter is phased out as each part moves in.
+- V1 behavior that `subagent` lacks is rebuilt on OpenCode 2's session hooks, each verified on the real host: per-model concurrency pools (a gate in `session.hook("model.request")`), batched notices (the `context` hook holds intermediate `<background-result>` messages behind V1's progress line and releases them together; the parent still wakes per notice), a supervisor for stalls and tool-call loops (`tool.hook("execute.before")`), and per-error fallback chains (`session.hook("retry")` plus `switchModel`).
+- Upstream: the `upstream` branch keeps mirroring `code-yeongyu/oh-my-openagent` `dev`, and this repository keeps watching it. Taking upstream changes into `dev` is occasional and deliberate, not routine (see "UPSTREAM SYNC" in `AGENTS.md`).
+
+Rationale: upstream does not port to OpenCode 2, and its prompts and tools are written for V1 and OmO Native; matching that contract on OpenCode 2 meant duplicating what OpenCode 2 now does itself. Over the last 100 upstream releases (v5.0.0-beta.63 to v5.1.86, about seven a week) prompt sources changed in 63, the core agent prompts in 9, and delegation wording in 33, so owning the prompts costs little once syncing stops being routine.
+
+Status: accepted. Supersedes D-030 and D-031 where they conflict; earlier slices keep working until each piece is replaced.
+
 ### D-023: OpenCode releases come first
 
 Decision: when OpenCode publishes a new release, updating to it is the next piece of V2 work and preempts slice work. The update is one PR that:
