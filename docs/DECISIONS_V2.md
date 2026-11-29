@@ -296,6 +296,20 @@ Rationale: OpenCode 2 reports every linked child to its parent and offers no opt
 
 Status: accepted. Implemented in slice 3b-1 with `call_omo_agent`, `background_output`, and `background_cancel`; `task` follows in 3b-2.
 
+### D-031: `task` delegation choices
+
+Decision (maintainer, slice 3b-2):
+- OpenCode 2's own `subagent` tool stays registered next to oh-my-openagent's `task`. Both are gated by the same permission (D-027). `task` keeps V1's interface: categories, `load_skills`, sync and background runs, `task_id`.
+- A retired category name behaves exactly like the category it names, in every lookup: `task(category="deep")` gets `deep-low`'s fallback chain, its model-specific prompt append, and the user's `categories["deep-low"]` settings. V1 applied the alias only to the category's base settings.
+- V1's unstable-model rule stays: a category marked `is_unstable_agent`, or one whose model name contains `gemini` or `minimax`, runs a sync call as a monitored background task.
+- A user's settings take precedence. A category's own `variant` is never replaced by a fallback entry's, and a reasoning level that the model offers no variant for keeps its reasoning effort. V1 could replace the user's variant and dropped the effort. A reasoning level is lowered against the variants OpenCode's model catalog lists for the model, where V1 used its bundled capability snapshot.
+- Category resolution is a native port (`v2/delegation/categories/`) that imports the harness-neutral model selection (`@oh-my-opencode/delegate-core`, `@oh-my-opencode/model-core`, `@oh-my-opencode/omo-config-core`). Where V1 used its own copy of `fuzzyMatchModel` to check a user's model list, the port uses model-core's, which breaks ties by provider rank instead of string length.
+- The delegated system text (category append and skills) reaches the child through `ctx.session.hook("context")`, appended to the system prompt of every request in the child session, as V1's prompt `system` field did. Instruction entries would wrap it in `<context key=…>` tags.
+
+Rationale: maintainer decisions on V1 behavior that was inconsistent or overrode the user's own configuration.
+
+Status: accepted. Category resolution in slice 3b-2a; the `task` tool follows.
+
 ### D-023: OpenCode releases come first
 
 Decision: when OpenCode publishes a new release, updating to it is the next piece of V2 work and preempts slice work. The update is one PR that:
@@ -384,6 +398,7 @@ Behavior observed on the real 2.4.2 host that the docs do not state, recorded so
 - `ctx.session.context` returns a session's whole history, compaction markers and `idle` entries included, not only the window after the last compaction. User, synthetic, and assistant entries are the conversation; `list({ parentID: null })` returns top-level sessions, newest first by last update, paged with `cursor.next`. `list({ search })` matched nothing in a fresh session. OpenCode 2 has no todo API, so the session tools read only the Claude Code todo files V1 falls back to; the continuation slice must add oh-my-openagent's own todos (D-012) to `session_read` and `session_info` when it defines them.
 - A child session created with `parentID` reports to its parent when it finishes: OpenCode admits a synthetic `<background-result kind="subagent" sessionID=… state=completed|error|cancelled|running description=…>` message (the child's last reply, or `Subagent cancelled` / the error) with `metadata.source = "subagent"`, and wakes the parent unless it has a staged revert. This applies to children a plugin creates and to a child a tool call is still waiting on, whose result then reaches the parent twice. Only automation sessions (`ses_aut_…`) are exempt. `parentID` cannot be changed after creation.
 - Plugins receive `session.execution.started`, `.succeeded`, `.failed`, and `.interrupted` events with `data.sessionID`. `ctx.session.interrupt` stops a running session (`{ interrupted: true }`) and `ctx.session.wait` returns once it is idle. Session `metadata` is a JSON record that children inherit unless their creator supplies one; `create` also takes `permissions`, `agent`, `model`, and `title`.
+- `ctx.session.hook("context")` can push `{ type: "text", text }` onto `input.system`; the text is appended to the end of the system prompt on every request of that session, including each step after a tool call. `ctx.session.instructions.entry.put` renders a value as `<context key="…">…</context>` in the system prompt and later changes as "supersedes the previous value" notes (at most 256 KiB per value).
 - A configured plugin path must be a directory; its `index.ts` (or built `index.js`) is the entry. `GET /api/tool` answers `null`.
 - Real-host checks run full model turns against a local OpenAI-compatible mock (`script/qa/opencode-v2-mock-model.ts`), added by the QA-only plugin `script/qa/fixtures/mock-model-plugin`, so no request leaves the machine.
 - V1's own startup migration drops some legacy keys (for example `disabled_agents`) and keeps an existing `.omo/omo.jsonc` unchanged when both exist; the host runs it unchanged.
