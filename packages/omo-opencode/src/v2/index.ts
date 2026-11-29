@@ -10,6 +10,7 @@ import { createCallOmoAgent } from "./tools/call-omo-agent"
 import { createSessionTools } from "./tools/session"
 import { DelegatedSystemText } from "./delegation/system-hook"
 import { createTaskTool, type TaskSettings } from "./tools/task"
+import { createSubagentSyncTool } from "./tools/subagent-sync"
 
 export const PLUGIN_ID = "oh-my-openagent"
 export const BOOTSTRAP_STAGE = "bootstrap"
@@ -137,6 +138,7 @@ export default Plugin.define({
       ...createBackgroundTools(context, background),
       createCallOmoAgent(context, background, delegation),
       createTaskTool({ ctx: context, manager: background, system, settings: taskSettings }),
+      createSubagentSyncTool({ ctx: context, manager: background, settings: taskSettings }),
     ]
     try {
       projection = await registerProjection(context, undefined, tools)

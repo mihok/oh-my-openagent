@@ -28,7 +28,9 @@ import {
   type AgentOverride,
   type ServedAgent,
 } from "../../delegation/subagents"
+import { delegatedPermissions } from "../../delegation/permissions"
 import { buildSystemContent } from "../../delegation/system-content"
+import { waitForIdle } from "../../delegation/wait"
 import type { DelegatedSystemText } from "../../delegation/system-hook"
 import { DEFAULT_TASK_CLEANUP_DELAY_MS, SESSION_METADATA_KEY } from "../../managers/background/limits"
 import {
@@ -63,7 +65,6 @@ export type TaskSettings = {
 }
 
 const SYNC_INACTIVITY_MS = 30 * 60 * 1000
-const ACTIVITY_POLL_MS = 2000
 const SESSION_WAIT_MS = 60_000
 const SESSION_POLL_MS = 100
 const CATEGORY_AGENT_ID = "sisyphus-junior"
@@ -150,26 +151,6 @@ function prepareArgs(raw: Record<string, unknown>): Args {
   }
 }
 
-/**
- * Rules V1 put on a delegated session: no `question`, no further `task` (unless a plan-family agent), the agent's own
- * tool restrictions, and the category's denied tools. V1's `task` maps to OpenCode's `subagent` too (D-027).
- */
-export function delegatedPermissions(
-  agent: string,
-  options: { allowTask: boolean; tools?: Record<string, boolean> },
-): PermissionRule[] {
-  const denied = new Set<string>(["question"])
-  if (!options.allowTask) denied.add("task")
-  const key = agentKey(agent)
-  if (["explore", "librarian", "oracle"].includes(key))
-    for (const tool of ["write", "edit", "task", "call_omo_agent"]) denied.add(tool)
-  if (["metis", "momus"].includes(key)) for (const tool of ["write", "edit"]) denied.add(tool)
-  if (key === "sisyphus-junior") denied.add("task")
-  for (const [tool, allowed] of Object.entries(options.tools ?? {})) if (allowed === false) denied.add(tool)
-  if (denied.has("task")) denied.add("subagent")
-  return [...denied].map((action) => ({ action, resource: "*", effect: "deny" as const }))
-}
-
 const toModelRef = (model: DelegatedModelConfig | undefined): ModelRef | undefined =>
   model
     ? { providerID: model.providerID, id: model.modelID, ...(model.variant ? { variant: model.variant } : {}) }
@@ -236,34 +217,8 @@ export function createTaskTool({ ctx, manager, system, settings }: Deps): OmoToo
   const entries = async (sessionID: string) =>
     (await ctx.session.context({ sessionID } as never)) as unknown as Array<Record<string, unknown>>
 
-  // Waits for the child to go idle. The window is V1's inactivity window: it restarts whenever the session updates.
-  const waitIdle = async (
-    sessionID: string,
-    signal: AbortSignal,
-    windowMs: number,
-  ): Promise<"idle" | "aborted" | "timeout"> => {
-    let settled = false
-    const idle = ctx.session.wait({ sessionID } as never).then(() => {
-      settled = true
-      return "idle" as const
-    })
-    let lastUpdate = 0
-    let deadline = Date.now() + windowMs
-    while (!settled) {
-      if (signal.aborted) return "aborted"
-      if (Date.now() >= deadline) return "timeout"
-      const tick = await Promise.race([idle, sleep(ACTIVITY_POLL_MS).then(() => "tick" as const)])
-      if (tick === "idle") return "idle"
-      const info = (await ctx.session.get({ sessionID } as never).catch(() => undefined)) as
-        { time?: { updated?: number } } | undefined
-      const updated = info?.time?.updated ?? 0
-      if (updated > lastUpdate) {
-        lastUpdate = updated
-        deadline = Date.now() + windowMs
-      }
-    }
-    return "idle"
-  }
+  const waitIdle = (sessionID: string, signal: AbortSignal, windowMs: number) =>
+    waitForIdle(ctx.session, sessionID, signal, windowMs)
 
   const parentInfo = async (sessionID: string) =>
     (await ctx.session.get({ sessionID } as never).catch(() => undefined)) as
