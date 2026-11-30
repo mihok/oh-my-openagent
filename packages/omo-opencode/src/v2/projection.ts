@@ -2,6 +2,7 @@ import type { Context } from "@opencode/plugin/promise/plugin"
 import { applyAgentState, type AgentState } from "./agents"
 import { buildCategoryAgents } from "./agents/categories"
 import { DELEGATION_GUIDE } from "./prompts/delegation-guide"
+import { SISYPHUS_JUNIOR_PROMPT } from "./prompts/sisyphus-junior"
 import type { ModelCatalog } from "./delegation/categories/resolve"
 import { toV2AgentFields, toV2Rules, type V2AgentFields } from "./compat/agent"
 import { toV2Provider, type ProviderDefinition } from "./compat/provider"
@@ -124,6 +125,17 @@ function withDelegationGuide(projection: ProjectionState): ProjectionState {
 
 /** Adds each task category as a subagent once the catalog is known (D-032). */
 function withCategoryAgents(projection: ProjectionState): ProjectionState {
+  // Sisyphus-Junior's prompt is the host's own, not V1's (D-033).
+  const junior = projection.agents.agents.get("sisyphus-junior")
+  if (junior && projection.agents.owned.has("sisyphus-junior")) {
+    projection = {
+      ...projection,
+      agents: {
+        ...projection.agents,
+        agents: new Map(projection.agents.agents).set("sisyphus-junior", { ...junior, system: SISYPHUS_JUNIOR_PROMPT }),
+      },
+    }
+  }
   const juniorModel = projection.delegation.agents["sisyphus-junior"]?.model
   const categoryAgents = buildCategoryAgents({
     categories: projection.delegation.categories,
