@@ -3,6 +3,7 @@ import { CATEGORY_CALLER_GUIDANCE, CATEGORY_DESCRIPTIONS, mergeCategories } from
 import { resolveCategoryExecution, type ModelCatalog } from "../delegation/categories/resolve"
 import type { CategoriesConfig } from "../delegation/categories/types"
 import { WORKER_GUIDE } from "../prompts/delegation-guide"
+import { SISYPHUS_JUNIOR_PROMPT } from "../prompts/sisyphus-junior"
 
 export type CategoryAgents = {
   agents: Map<string, V2AgentFields>
@@ -61,7 +62,7 @@ export function buildCategoryAgents(input: {
       hidden: false,
       ...(input.junior.color ? { color: input.junior.color } : {}),
       ...(input.junior.steps ? { steps: input.junior.steps } : {}),
-      system: [input.junior.system, resolution.categoryPromptAppend, WORKER_GUIDE].filter(Boolean).join("\n\n"),
+      system: [SISYPHUS_JUNIOR_PROMPT, resolution.categoryPromptAppend, WORKER_GUIDE].filter(Boolean).join("\n\n"),
       ...(model
         ? {
             model: {

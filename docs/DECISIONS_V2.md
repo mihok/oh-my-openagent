@@ -338,7 +338,7 @@ Implementation:
 
 Decision: the V2 host writes and owns its agent prompts instead of inheriting V1's. The move happens in steps, each replacing V1 guidance with text written for OpenCode 2's tools:
 - The delegation guidance lives in `v2/prompts/delegation-guide.ts`. Every agent this host owns that may delegate gets it appended to its prompt, and the task categories get the worker guidance instead. Where the host's guidance and V1's text differ, the host's is the one to follow.
-- Next, the Sisyphus and Sisyphus-Junior prompts, which V1 reads from the `@code-yeongyu/senpi` package, are copied into `v2/prompts/` and rewritten. Then the Atlas, Prometheus and ultrawork prompt markdown in `prompts-core/prompts`, then the delegation references across the shared skills.
+- Slice 4b gives Sisyphus-Junior a prompt of this host's own (`v2/prompts/sisyphus-junior.ts`), used for the `sisyphus-junior` agent and as the base of every task category. The `@code-yeongyu/senpi` package ships built bundles rather than prompt sources, so this text is written here rather than copied. The Sisyphus prompt itself, and then the Atlas, Prometheus and ultrawork prompt markdown in `prompts-core/prompts`, follow the same way, and last the delegation references across the shared skills.
 - Each step keeps V1's text readable as a reference until the next replaces it; step 5 retires the V1 prompt builders and the tools their text names.
 
 Why in steps: about 230 files mention V1's delegation, mostly inside the prompts `prompts-core` and the senpi package ship. Copying and rewriting them at once would freeze a lot of text in one change; doing it per prompt set keeps each change reviewable, and each new text is checked against the tools that exist (D-032).
