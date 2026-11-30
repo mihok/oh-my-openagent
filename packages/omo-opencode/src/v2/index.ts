@@ -8,6 +8,7 @@ import { registerProjection, toModelCatalog, type DelegationSettings, type Proje
 import { createBackgroundTools } from "./tools/background"
 import { createCallOmoAgent } from "./tools/call-omo-agent"
 import { createSessionTools } from "./tools/session"
+import { chainForAgentOrCategory, SessionRuntime } from "./delegation/runtime"
 import { DelegatedSystemText } from "./delegation/system-hook"
 import { createTaskTool, type TaskSettings } from "./tools/task"
 import { createSubagentSyncTool } from "./tools/subagent-sync"
@@ -126,6 +127,11 @@ export default Plugin.define({
     const system = new DelegatedSystemText()
     const systemHook = await system.register(context)
     cleanups.push(() => systemHook.dispose())
+    const runtime = await new SessionRuntime(context, () => ({
+      background: delegation().background,
+      chainFor: chainForAgentOrCategory,
+    })).start()
+    cleanups.push(runtime.dispose)
     const background = new BackgroundManager({
       session: context.session,
       events: context.event,
