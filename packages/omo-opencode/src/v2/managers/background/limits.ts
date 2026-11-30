@@ -6,6 +6,9 @@ export type BackgroundSettings = ConcurrencySettings & {
   maxLiveDescendantsPerRoot?: number
   taskCleanupDelayMs?: number
   syncPollTimeoutMs?: number
+  staleTimeoutMs?: number
+  maxToolCalls?: number
+  circuitBreaker?: { enabled?: boolean; maxToolCalls?: number; consecutiveThreshold?: number }
 }
 
 export const DEFAULT_MAX_DEPTH = 3

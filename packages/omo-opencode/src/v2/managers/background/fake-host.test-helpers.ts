@@ -12,6 +12,7 @@ export type FakeSession = {
   permissions?: unknown
   metadata?: Record<string, unknown>
   location?: { directory: string }
+  time?: { created: number; updated: number }
   entries: Array<Record<string, unknown>>
   prompts: Array<Record<string, unknown>>
 }
@@ -25,6 +26,8 @@ export function fakeHost(options: { failPrompt?: string; failInterrupt?: boolean
   const sessions = new Map<string, FakeSession>()
   const interrupted: string[] = []
   const removed: string[] = []
+  const synthetic: Array<{ sessionID: string; text: string }> = []
+  const hooks = new Map<string, Array<(input: never) => unknown>>()
   const queue: Event[] = []
   let wake: (() => void) | undefined
   const waiters = new Map<string, Array<() => void>>()
@@ -98,6 +101,7 @@ export function fakeHost(options: { failPrompt?: string; failInterrupt?: boolean
         agent: found.agent,
         metadata: found.metadata,
         location: found.location,
+        time: found.time ?? { created: 0, updated: 0 },
       }
     },
     prompt: async (input: { sessionID: string; text: string }) => {
@@ -116,6 +120,13 @@ export function fakeHost(options: { failPrompt?: string; failInterrupt?: boolean
       for (const resolve of waiters.get(sessionID) ?? []) resolve()
       waiters.delete(sessionID)
       return { interrupted: true }
+    },
+    synthetic: async (input: { sessionID: string; text: string }) => {
+      const found = sessions.get(input.sessionID)
+      if (!found) throw notFound()
+      found.entries.push({ id: `msg_${++counter}`, type: "synthetic", text: input.text, time: { created: Date.now() } })
+      synthetic.push(input)
+      return { id: "msg_synthetic" }
     },
     switchAgent: async ({ sessionID, agent }: { sessionID: string; agent: string }) => {
       const found = sessions.get(sessionID)
@@ -160,8 +171,18 @@ export function fakeHost(options: { failPrompt?: string; failInterrupt?: boolean
     },
   }
 
+  const registerHook = async (name: string, callback: (input: never) => unknown) => {
+    hooks.set(name, [...(hooks.get(name) ?? []), callback])
+    return { dispose: async () => {} }
+  }
+
   return {
-    session: session as never,
+    session: { ...session, hook: registerHook } as never,
+    tool: { hook: registerHook } as never,
+    hooks,
+    run: async (name: string, input: unknown) => {
+      for (const callback of hooks.get(name) ?? []) await callback(input as never)
+    },
     events: events as never,
     sessions,
     add,
@@ -170,6 +191,7 @@ export function fakeHost(options: { failPrompt?: string; failInterrupt?: boolean
     emit,
     interrupted,
     removed,
+    synthetic,
     created: () => [...sessions.values()].filter((entry) => entry.id.startsWith("ses_child")),
   }
 }
