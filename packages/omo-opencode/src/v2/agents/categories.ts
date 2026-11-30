@@ -2,6 +2,7 @@ import type { PermissionRule, V2AgentFields } from "../compat/agent"
 import { CATEGORY_CALLER_GUIDANCE, CATEGORY_DESCRIPTIONS, mergeCategories } from "../delegation/categories/builtin"
 import { resolveCategoryExecution, type ModelCatalog } from "../delegation/categories/resolve"
 import type { CategoriesConfig } from "../delegation/categories/types"
+import { WORKER_GUIDE } from "../prompts/delegation-guide"
 
 export type CategoryAgents = {
   agents: Map<string, V2AgentFields>
@@ -60,7 +61,7 @@ export function buildCategoryAgents(input: {
       hidden: false,
       ...(input.junior.color ? { color: input.junior.color } : {}),
       ...(input.junior.steps ? { steps: input.junior.steps } : {}),
-      system: [input.junior.system, resolution.categoryPromptAppend].filter(Boolean).join("\n\n"),
+      system: [input.junior.system, resolution.categoryPromptAppend, WORKER_GUIDE].filter(Boolean).join("\n\n"),
       ...(model
         ? {
             model: {

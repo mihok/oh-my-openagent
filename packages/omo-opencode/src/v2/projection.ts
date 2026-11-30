@@ -1,8 +1,9 @@
 import type { Context } from "@opencode/plugin/promise/plugin"
 import { applyAgentState, type AgentState } from "./agents"
 import { buildCategoryAgents } from "./agents/categories"
+import { DELEGATION_GUIDE } from "./prompts/delegation-guide"
 import type { ModelCatalog } from "./delegation/categories/resolve"
-import { toV2AgentFields, toV2Rules } from "./compat/agent"
+import { toV2AgentFields, toV2Rules, type V2AgentFields } from "./compat/agent"
 import { toV2Provider, type ProviderDefinition } from "./compat/provider"
 import {
   computeV1Config,
@@ -99,7 +100,26 @@ async function computeProjection(ctx: Context): Promise<ProjectionState> {
     ),
     ...(selected ? { systemDefaultModel: `${selected.providerID}/${selected.id}` } : {}),
   }
-  return withCategoryAgents(projection)
+  return withDelegationGuide(withCategoryAgents(projection))
+}
+
+// An agent may delegate when its last matching rule for `subagent` allows it (rules are last-match-wins).
+function mayDelegate(agent: V2AgentFields): boolean {
+  const rule = [...agent.permissions].reverse().find((entry) => entry.action === "subagent" && entry.resource === "*")
+  return rule?.effect === "allow"
+}
+
+/**
+ * Replaces V1's delegation guidance with the host's own on the agents this host owns that may delegate (D-033). The rest
+ * of their prompt still comes from V1 until it moves in; where the two differ, this guide is the one to follow.
+ */
+function withDelegationGuide(projection: ProjectionState): ProjectionState {
+  const agents = new Map(projection.agents.agents)
+  for (const [id, fields] of agents) {
+    if (!projection.agents.owned.has(id) || !fields.system || !mayDelegate(fields)) continue
+    agents.set(id, { ...fields, system: `${fields.system}\n\n${DELEGATION_GUIDE}` })
+  }
+  return { ...projection, agents: { ...projection.agents, agents } }
 }
 
 /** Adds each task category as a subagent once the catalog is known (D-032). */
