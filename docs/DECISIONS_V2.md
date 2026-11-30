@@ -334,6 +334,19 @@ Implementation:
 - Category subagents (`v2/agents/categories.ts`): once the model catalog is known, the config projection registers each enabled category the resolver can serve as an owned subagent named after the category. Its prompt is the `sisyphus-junior` agent's prompt followed by the category's prompt append for the resolved model; its model, variant, and sampling come from the category's resolution; its permissions are Sisyphus-Junior's plus denials of `question`, `task`, `subagent`, and the category's denied tools; its description is V1's category description with the category's guidance for callers. A category the catalog cannot serve (for example a gated lane without its model), a category whose name another agent has, and every category while `sisyphus-junior` is disabled are left out, with the reason logged.
 - `subagent_sync` (`v2/tools/subagent-sync/`): `subagent`'s arguments (`agent`, `description`, `prompt`, `model`, `sessionID`), waited on. It is gated by the `subagent` permission (the tool's `options.permission`, so only agents that may delegate are offered it, and `ctx.permission.assert` on the agent id, as `subagent` asserts). A new child is unlinked (D-030), records its caller in metadata, gets V1's delegated-session rules, and opens with `subagent`'s preamble; a `sessionID` must name one of the caller's own children, and switches its agent or model when asked. The answer comes back as `<subagent-result sessionID=… agent=… state=completed|error|cancelled description=…>`, wrapped in V1's SUPERVISED texts for an unstable model. The wait is V1's inactivity window, and V1's delayed deletion applies.
 
+### D-033: the host owns its prompts
+
+Decision: the V2 host writes and owns its agent prompts instead of inheriting V1's. The move happens in steps, each replacing V1 guidance with text written for OpenCode 2's tools:
+- The delegation guidance lives in `v2/prompts/delegation-guide.ts`. Every agent this host owns that may delegate gets it appended to its prompt, and the task categories get the worker guidance instead. Where the host's guidance and V1's text differ, the host's is the one to follow.
+- Next, the Sisyphus and Sisyphus-Junior prompts, which V1 reads from the `@code-yeongyu/senpi` package, are copied into `v2/prompts/` and rewritten. Then the Atlas, Prometheus and ultrawork prompt markdown in `prompts-core/prompts`, then the delegation references across the shared skills.
+- Each step keeps V1's text readable as a reference until the next replaces it; step 5 retires the V1 prompt builders and the tools their text names.
+
+Why in steps: about 230 files mention V1's delegation, mostly inside the prompts `prompts-core` and the senpi package ship. Copying and rewriting them at once would freeze a lot of text in one change; doing it per prompt set keeps each change reviewable, and each new text is checked against the tools that exist (D-032).
+
+Rationale: upstream writes its prompts for V1 and OmO Native. For an OpenCode 2 native host, prompts that name `task`, `load_skills` and `background_output` would describe tools that no longer exist.
+
+Status: accepted. The delegation guidance landed with slice 4a.
+
 ### D-023: OpenCode releases come first
 
 Decision: when OpenCode publishes a new release, updating to it is the next piece of V2 work and preempts slice work. The update is one PR that:

@@ -36,7 +36,9 @@ describe("buildCategoryAgents", () => {
       model: { providerID: "mock", id: "one", variant: "low" },
       sampling: { temperature: 0.3 },
     })
-    expect(quick?.system).toBe(`JUNIOR-PROMPT\n\n${CATEGORY_PROMPT_APPENDS.quick}\n\nBe brief.`)
+    expect(quick?.system).toStartWith(
+      `JUNIOR-PROMPT\n\n${CATEGORY_PROMPT_APPENDS.quick}\n\nBe brief.\n\n## Working as a delegated agent`,
+    )
     expect(quick?.description).toStartWith("Trivial tasks - single file changes")
     expect(quick?.description).toContain("<Caller_Warning>")
     expect(quick?.permissions.map((rule) => `${rule.action}:${rule.effect}`)).toEqual([
